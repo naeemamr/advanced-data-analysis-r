@@ -67,7 +67,7 @@ head(dev_raw, 3)    # first three rows
 count(dev_raw, country)   # 19 countries, each appears 21 times
 range(dev_raw$year)       # 2000 to 2020
 
-# JARGON  : "panel data" (Lecture 1, slide 6)
+# JARGON  : "panel data"
 # PLAIN   : the same units measured again and again over time.
 # EXAMPLE : Egypt in 2000, Egypt in 2001, ... Egypt in 2020, and the same
 #           for 18 other countries. 19 × 21 = 399 rows.
@@ -78,7 +78,6 @@ range(dev_raw$year)       # 2000 to 2020
 
 # ---- 3. What kind of data is each column? -----------------------------------
 # JARGON  : "measurement scale": nominal, ordinal, interval, ratio
-#           (Lecture 1, slide 5)
 # PLAIN   : what kind of maths makes sense for the column.
 #
 #   nominal  = names only, no order          region, country, lending
@@ -97,7 +96,7 @@ distinct(dev_raw, region)    # 7 regions, which have no order
 # HOW each number was produced. Read the "Observed / Modelled / Estimated"
 # column. Youth unemployment is a MODELLED estimate by the ILO, not a count.
 #
-# JARGON  : "data-generating process" (DGP) (Lecture 1, slide 7)
+# JARGON  : "data-generating process" (DGP)
 # PLAIN   : the real-world process that produced the numbers we see.
 # EXAMPLE : a youth unemployment figure for Nigeria comes out of an ILO model
 #           built on surveys, which miss informal workers. The number is a
@@ -114,7 +113,7 @@ colSums(is.na(dev_raw))
 #
 # This dataset is unusually complete. Real WDI downloads usually have gaps,
 # especially for poorer countries and early years. So we SIMULATE missing
-# data to see why the reason for missingness matters (Lecture 2 theme).
+# data to see why the reason for missingness matters.
 #
 # JARGON  : MCAR = "missing completely at random"
 # PLAIN   : the gaps happen by pure luck, like a coffee spill on random pages.
@@ -143,7 +142,7 @@ tibble(
                         mean(mnar, na.rm = TRUE))
 )
 # The MNAR mean is clearly too high. Dropping the missing rows did not just
-# lose data, it gave a WRONG answer. That is BIAS (Lecture 1, slide 33):
+# lose data, it gave a WRONG answer. That is BIAS:
 # the error points the same way every time, and more data does not fix it.
 #
 # Note: mean(mcar) without na.rm = TRUE returns NA. Try it:
@@ -257,7 +256,7 @@ dev_indicators_long    # 399 × 5 = 1,995 rows
 # Egypt 21 times as if it were 21 different countries.
 dev_2020 <- dev |> filter(year == 2020)
 
-# 8a. LOCATION: where is the "typical" value? (Lecture 1, slide 9)
+# 8a. LOCATION: where is the "typical" value?
 dev_2020 |>
   summarise(
     mean_gdp   = mean(gdp_per_capita_ppp),
@@ -269,7 +268,7 @@ dev_2020 |>
 #           room shoots up; the MEDIAN barely moves. The mean is pulled by
 #           extreme values, the median is not.
 
-# 8b. DISPERSION: how spread out are the values? (Lecture 1, slide 10)
+# 8b. DISPERSION: how spread out are the values?
 dev_2020 |>
   summarise(
     sd_gdp  = sd(gdp_per_capita_ppp),                       # standard deviation
@@ -285,7 +284,7 @@ dev_2020 |>
 # PLAIN   : SD divided by the mean, so spreads can be compared across
 #           variables measured in different units (dollars vs years).
 
-# 8c. SHAPE: is the distribution lopsided? (Lecture 1, slide 11)
+# 8c. SHAPE: is the distribution lopsided?
 # Skewness = average of the cubed z-scores. 0 = symmetric, > 0 = long right tail.
 skewness <- function(x) mean(((x - mean(x)) / sd(x))^3)
 
@@ -305,7 +304,7 @@ dev_2020 |>
     median_youth_unemp = median(youth_unemployment)
   )
 
-# 8e. SD vs SE (Lecture 1, slide 25)
+# 8e. SD vs SE
 # JARGON  : standard error (SE) = SD / square root of n
 # PLAIN   : SD describes how much COUNTRIES differ from each other.
 #           SE describes how much the AVERAGE would change if we had drawn a
@@ -318,7 +317,7 @@ dev_2020 |>
     sd_life   = sd(life_expectancy),
     se_life   = sd(life_expectancy) / sqrt(n())
   )
-# CAUTION (Lecture 1, slide 21): our 19 countries were CHOSEN, not randomly
+# CAUTION: our 19 countries were CHOSEN, not randomly
 # sampled. The SE formula assumes random sampling, so here it shows the
 # mechanics only. It does not tell us anything about "all countries".
 
@@ -337,7 +336,7 @@ dev <- dev |>
   ) |>
   group_by(year) |>
   mutate(
-    # 9b. Z-SCORE (standardisation, Lecture 1, slide 19):
+    # 9b. Z-SCORE (standardisation):
     #     how many SDs above or below the average country THAT YEAR.
     #     Plain example: z = +2 means "far above the average", z = 0 means "average".
     life_exp_z = (life_expectancy - mean(life_expectancy)) / sd(life_expectancy)
@@ -409,7 +408,7 @@ p_scatter <- ggplot(dev_2020, aes(x = gdp_per_capita_ppp, y = life_expectancy)) 
        colour = "Income group")
 p_scatter
 # CAUTION: this shows ASSOCIATION, not cause. Rich countries also have more
-# doctors, cleaner water, more schooling... (Lecture 1, "Design problem").
+# doctors, cleaner water, more schooling... ("Design problem").
 
 # 10d. BOX PLOT: compare a distribution across groups
 p_box <- ggplot(dev, aes(x = income_group, y = youth_unemployment)) +
