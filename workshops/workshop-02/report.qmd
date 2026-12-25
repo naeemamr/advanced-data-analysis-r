@@ -1,0 +1,250 @@
+---
+title: "Underlying Service Dimensions and Customer Segments at HBAT"
+subtitle: "Workshop 2 portfolio report: a reproducible PCA, factor analysis, and clustering workflow"
+author: "Your Name"
+date: today
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    number-sections: true
+    code-fold: true
+    code-summary: "Show the code"
+    embed-resources: true
+    theme: cosmo
+    fig-width: 8
+    fig-height: 5
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+library(tidyverse)
+library(here)
+library(psych)
+library(cluster)
+library(car)
+library(broom)
+
+clean_file <- here("data", "processed", "workshop-02", "hbat_clean.rds")
+if (!file.exists(clean_file)) {
+  source(here("workshops", "workshop-02", "01_prepare_hbat.R"))
+}
+hbat <- readRDS(clean_file)
+theme_set(theme_minimal(base_size = 12))
+
+ratings_13 <- c(
+  "product_quality", "e_commerce", "technical_support",
+  "complaint_resolution", "advertising", "product_line",
+  "salesforce_image", "competitive_pricing", "warranty_claims",
+  "new_products", "order_billing", "price_flexibility", "delivery_speed"
+)
+ratings_10 <- setdiff(
+  ratings_13,
+  c("new_products", "price_flexibility", "product_line")
+)
+```
+
+# Question
+
+Can HBAT's 13 overlapping customer perception ratings be summarised into a few interpretable dimensions that cleanly explain satisfaction — and do the 100 business customers form distinct segments?
+
+# Data and Preparation
+
+- **Source:** Hair et al. (2019), *Multivariate Data Analysis* (8th ed.), HBAT B2B customer survey (`data/raw/hbat.csv`).
+- **Unit of analysis:** one customer firm (n = `r nrow(hbat)`, `r ncol(hbat)` cleaned columns, zero missing values).
+- **Preparation:** `workshops/workshop-02/01_prepare_hbat.R` converts column names to `snake_case`, turns profile indicators into labelled factors (`customer_type` ordered), and adds `competitive_pricing_rev = 10 - competitive_pricing` for scale reliability checks without overwriting the raw rating.
+- **Full documentation:** `data/metadata/workshop-02/hbat_dictionary.csv`.
+
+# Suitability and Dimension Reduction
+
+```{r}
+#| label: suitability
+bart_13 <- psych::cortest.bartlett(cor(hbat[, ratings_13]), n = nrow(hbat))
+kmo_13 <- psych::KMO(hbat[, ratings_13])
+ratings_12 <- setdiff(ratings_13, "new_products")
+kmo_12 <- psych::KMO(hbat[, ratings_12])
+ratings_11 <- setdiff(ratings_12, "price_flexibility")
+kmo_11 <- psych::KMO(hbat[, ratings_11])
+kmo_10 <- psych::KMO(hbat[, ratings_10])
+```
+
+Bartlett's test rejects an identity correlation matrix (χ² = `r round(bart_13$chisq, 1)`, df = `r bart_13$df`, p < 0.001). Sequential MSA screening removes `new_products` (MSA = `r round(kmo_13$MSAi["new_products"], 3)`) and then `price_flexibility` (MSA = `r round(kmo_12$MSAi["price_flexibility"], 3)`), lifting overall KMO from `r round(kmo_13$MSA, 3)` to `r round(kmo_11$MSA, 3)`.
+
+```{r}
+#| label: fig-scree
+#| fig-cap: "Scree plot of PCA eigenvalues on the 13 standardised HBAT ratings. Dashed line marks Kaiser's cutoff (eigenvalue = 1)."
+pc_13 <- prcomp(hbat[, ratings_13], scale. = TRUE)
+eig_tbl <- tibble(
+  pc = seq_along(pc_13$sdev),
+  eigenvalue = pc_13$sdev^2
+)
+ggplot(eig_tbl, aes(pc, eigenvalue)) +
+  geom_line(colour = "steelblue", linewidth = 0.9) +
+  geom_point(size = 2.6, colour = "steelblue") +
+  geom_hline(yintercept = 1, linetype = "dashed", colour = "#B2182B") +
+  scale_x_continuous(breaks = 1:13) +
+  labs(x = "Principal component", y = "Eigenvalue")
+```
+
+After rotating 4 components on the 11 remaining ratings, `product_line` cross-loads across Postsale Service and Product Value (squared-loading ratio < 1.5), so it is dropped. On the final 10 ratings (KMO = `r round(kmo_10$MSA, 3)`), 4 Varimax-rotated components explain **80.6%** of the variance.
+
+```{r}
+#| label: factor-solution
+#| fig-cap: "Varimax-rotated 4-factor loading matrix for the 10 retained HBAT ratings."
+p10 <- psych::principal(hbat[, ratings_10], nfactors = 4, rotate = "varimax")
+raw_load <- unclass(p10$loadings)
+raw_scores <- as.matrix(p10$scores)
+
+markers <- c(
+  "complaint_resolution", "salesforce_image",
+  "technical_support", "product_quality"
+)
+rc_order <- map_int(markers, \(m) which.max(abs(raw_load[m, ])))
+factor_names <- c(
+  "Postsale Service", "Marketing", "Technical Support", "Product Value"
+)
+load_named <- raw_load[, rc_order]
+scores_named <- raw_scores[, rc_order]
+for (j in seq_along(markers)) {
+  if (load_named[markers[j], j] < 0) {
+    load_named[, j] <- -load_named[, j]
+    scores_named[, j] <- -scores_named[, j]
+  }
+}
+colnames(load_named) <- factor_names
+colnames(scores_named) <- c(
+  "postsale_service", "marketing", "technical_support", "product_value"
+)
+
+load_named |>
+  as.data.frame() |>
+  rownames_to_column("rating") |>
+  pivot_longer(-rating, names_to = "factor", values_to = "loading") |>
+  mutate(
+    factor = factor(factor, levels = factor_names),
+    rating = factor(rating, levels = rev(ratings_10))
+  ) |>
+  ggplot(aes(factor, rating, fill = loading)) +
+  geom_tile(colour = "white") +
+  geom_text(aes(label = sprintf("%.2f", loading)), size = 3.2) +
+  scale_fill_gradient2(
+    low = "#2166AC", mid = "white", high = "#B2182B",
+    midpoint = 0, limits = c(-1, 1)
+  ) +
+  labs(x = NULL, y = NULL, fill = "Loading")
+```
+
+## Scale Reliability and Regression Comparison
+
+```{r}
+#| label: tbl-reliability
+#| tbl-cap: "Internal consistency (Cronbach's alpha) for each summated scale."
+tibble(
+  Scale = c(
+    "Postsale Service (3 items)",
+    "Marketing (3 items)",
+    "Technical Support (2 items)",
+    "Product Value (2 items, pricing reversed)"
+  ),
+  `Cronbach's alpha` = c(
+    psych::alpha(hbat[, c("complaint_resolution", "order_billing", "delivery_speed")])$total$raw_alpha,
+    psych::alpha(hbat[, c("salesforce_image", "e_commerce", "advertising")])$total$raw_alpha,
+    psych::alpha(hbat[, c("technical_support", "warranty_claims")])$total$raw_alpha,
+    psych::alpha(hbat[, c("product_quality", "competitive_pricing_rev")])$total$raw_alpha
+  )
+) |>
+  knitr::kable(digits = 3)
+```
+
+```{r}
+#| label: tbl-regression
+#| tbl-cap: "OLS regression of Satisfaction: 10 collinear ratings vs 4 orthogonal factor scores."
+m_10 <- lm(reformulate(ratings_10, response = "satisfaction"), data = hbat)
+reg_df <- as_tibble(scores_named) |> mutate(satisfaction = hbat$satisfaction)
+m_fac <- lm(
+  satisfaction ~ postsale_service + marketing + technical_support + product_value,
+  data = reg_df
+)
+
+tibble(
+  Model = c("10 collinear ratings", "4 orthogonal factor scores"),
+  `R-squared` = c(summary(m_10)$r.squared, summary(m_fac)$r.squared),
+  `Adj. R-squared` = c(summary(m_10)$adj.r.squared, summary(m_fac)$adj.r.squared),
+  `Max VIF` = c(max(car::vif(m_10)), max(car::vif(m_fac))),
+  `Significant terms (p < 0.05)` = c(
+    sum(tidy(m_10)[-1, ]$p.value < 0.05),
+    sum(tidy(m_fac)[-1, ]$p.value < 0.05)
+  )
+) |>
+  knitr::kable(digits = 3)
+```
+
+Using 4 orthogonal factor scores trades a modest drop in $R^2$ (`r round(summary(m_10)$r.squared, 3)` → `r round(summary(m_fac)$r.squared, 3)`) for zero multicollinearity (all VIF = 1.000) and interpretable effects: Postsale Service (+0.634), Product Value (+0.520), and Marketing (+0.502) all significantly raise satisfaction, while Technical Support (+0.080) does not.
+
+# Customer Segmentation
+
+```{r}
+#| label: clustering
+cluster_vars <- c(
+  "product_quality", "technical_support", "salesforce_image",
+  "new_products", "delivery_speed"
+)
+z_clust <- hbat[, cluster_vars]
+hc <- hclust(dist(z_clust), method = "ward.D2")
+cl_3 <- cutree(hc, k = 3)
+centers_3 <- z_clust |>
+  mutate(cl = cl_3) |>
+  group_by(cl) |>
+  summarise(across(everything(), mean), .groups = "drop") |>
+  select(-cl)
+km_3 <- kmeans(z_clust, centers = centers_3)
+sil_3 <- mean(cluster::silhouette(km_3$cluster, dist(z_clust))[, 3])
+
+hbat_seg <- hbat |> mutate(segment = factor(km_3$cluster))
+```
+
+```{r}
+#| label: tbl-segments
+#| tbl-cap: "Cluster profiles and held-out outcome means (Ward -> k-means, k = 3)."
+hbat_seg |>
+  group_by(Segment = segment) |>
+  summarise(
+    n = n(),
+    Quality = mean(product_quality),
+    Tech = mean(technical_support),
+    Sales = mean(salesforce_image),
+    `New Prod.` = mean(new_products),
+    Delivery = mean(delivery_speed),
+    Satisfaction = mean(satisfaction),
+    `Recommend` = mean(likely_to_recommend),
+    `Purchase (%)` = mean(purchase_level),
+    .groups = "drop"
+  ) |>
+  knitr::kable(digits = 2)
+```
+
+# Key Findings
+
+1. **Four clean dimensions replace ten overlapping ratings** and explain 80.6% of total variance without sign flips.
+2. **Postsale Service, Product Value, and Marketing drive satisfaction** about equally per SD; Technical Support shows no significant independent effect.
+3. **Three actionable customer profiles emerge**, though the mean silhouette width is only **`r round(sil_3, 3)`** — indicating a continuum rather than sharply separated clusters. One segment consists entirely of customers outside North America.
+
+# Limitations
+
+- **Small textbook sample:** n = 100 synthetic survey responses; findings demonstrate workflow rather than empirical market truth.
+- **Two-item Product Value scale:** even after reverse-scoring `competitive_pricing`, Cronbach's α is 0.571 (below 0.70).
+- **Weak cluster separation:** silhouette ≈ 0.20 means boundaries between segments are soft; k = 3 is a practical decision, not a discovery of true hidden species.
+- **Cross-sectional snapshot:** no time dimension; monthly economic data require persistence and sign-alignment checks (Capstone Phase 2).
+
+# Reproducibility
+
+```{r}
+#| label: session
+#| code-fold: false
+sessionInfo()
+```

@@ -1,0 +1,275 @@
+---
+title: "Workshop 2 — Solutions"
+subtitle: "PCA, Factor Analysis & Clustering in R"
+format:
+  html:
+    toc: true
+    number-sections: true
+    embed-resources: true
+execute:
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+library(tidyverse)
+library(here)
+library(psych)
+library(cluster)
+library(car)
+library(broom)
+
+source(here("workshops", "workshop-02", "01_prepare_hbat.R"))
+hbat <- readRDS(here("data", "processed", "workshop-02", "hbat_clean.rds"))
+
+ratings_13 <- c(
+  "product_quality", "e_commerce", "technical_support",
+  "complaint_resolution", "advertising", "product_line",
+  "salesforce_image", "competitive_pricing", "warranty_claims",
+  "new_products", "order_billing", "price_flexibility", "delivery_speed"
+)
+ratings_10 <- setdiff(
+  ratings_13,
+  c("new_products", "price_flexibility", "product_line")
+)
+```
+
+# Use & Predict: Multicollinearity and PCA
+
+**1.1**
+
+```{r}
+m_10 <- lm(reformulate(ratings_10, response = "satisfaction"), data = hbat)
+car::vif(m_10) |> round(2)
+```
+
+**1.2** `e_commerce` overlaps strongly with `salesforce_image` (r = 0.79) and moderately with `advertising`. Because OLS cannot cleanly separate their shared movement, it assigns a large positive slope to `salesforce_image` (+0.781) and flips `e_commerce` negative (-0.417). A VIF of 2.73 is below the rough "5" alarm threshold — proving that sign flips can happen even with moderate VIFs.
+
+**1.3**
+
+```{r}
+pc_13 <- prcomp(hbat[, ratings_13], scale. = TRUE)
+
+tibble(
+  pc          = seq_along(pc_13$sdev),
+  eigenvalue  = pc_13$sdev^2,
+  cum_pct_var = cumsum(100 * eigenvalue / sum(eigenvalue))
+) |>
+  round(3)
+```
+
+**1.4**
+
+```{r}
+load_13 <- sweep(pc_13$rotation, 2, pc_13$sdev, FUN = "*")
+round(load_13[, 1:5], 3)
+```
+
+**1.5** `new_products` dominates PC5 alone (loading ≈ 0.97). A component that essentially copies a single variable is not a shared dimension — and its eigenvalue (1.005) clears Kaiser's 1.0 cutoff by only 0.005. Stopping rules start the judgement; interpretability finishes it.
+
+**1.6**
+
+```{r}
+pc_unscaled <- prcomp(hbat[, ratings_13], scale. = FALSE)
+round(sort(abs(pc_unscaled$rotation[, 1]), decreasing = TRUE)[1:3], 3)
+```
+
+Even though every rating uses a 0–10 scale, their spreads differ widely: `competitive_pricing` has SD = 1.55 while `e_commerce` has SD = 0.70 (more than double the SD, so roughly 5× the variance). Because PCA chases variance, unscaled PCA quietly overweights whichever ratings happen to vary more.
+
+# Modify & Compare: KMO, Rotation, Extraction & Reliability
+
+**2.1**
+
+```{r}
+kmo_13 <- psych::KMO(hbat[, ratings_13])
+round(sort(kmo_13$MSAi), 3)
+
+ratings_12 <- setdiff(ratings_13, "new_products")
+kmo_12 <- psych::KMO(hbat[, ratings_12])
+round(c(overall_kmo = kmo_12$MSA, min_msa = min(kmo_12$MSAi)), 3)
+```
+
+**2.2** Squared loadings: 0.642² = 0.412 and 0.591² = 0.349. Ratio: 0.412 / 0.349 = **1.18**, which is below the 1.5 rule of thumb. That confirms `product_line` is genuinely split across two factors (cross-loading), so we drop it and re-run on the remaining 10 ratings.
+
+**2.3**
+
+```{r}
+f10_obl <- psych::fa(hbat[, ratings_10], nfactors = 4, rotate = "oblimin", fm = "pa")
+round(max(abs(f10_obl$Phi[lower.tri(f10_obl$Phi)])), 3)
+```
+
+**2.4**
+
+```{r}
+p10 <- psych::principal(hbat[, ratings_10], nfactors = 4, rotate = "varimax")
+f10 <- psych::fa(hbat[, ratings_10], nfactors = 4, rotate = "varimax", fm = "pa")
+round(cbind(
+  h2_pca = p10$communality,
+  h2_fa  = f10$communality,
+  gap    = p10$communality - f10$communality
+), 3)
+```
+
+`product_quality` drops the most in absolute terms (0.798 → 0.425, gap = 0.373), and `advertising` also drops sharply (0.585 → 0.317, gap = 0.268). Common factor analysis stops counting each rating's unique variance and noise as "explained".
+
+**2.5**
+
+```{r}
+alpha_raw <- suppressWarnings(suppressMessages(
+  psych::alpha(hbat[, c("product_quality", "competitive_pricing")])$total$raw_alpha
+))
+alpha_fixed <- psych::alpha(
+  hbat[, c("product_quality", "competitive_pricing_rev")]
+)$total$raw_alpha
+round(c(alpha_raw = alpha_raw, alpha_fixed = alpha_fixed), 3)
+```
+
+Raw `product_quality` and `competitive_pricing` pull in opposite directions (customers who see high quality see lower price competitiveness), so averaging them cancels out and produces **α = -1.329**. After reverse-scoring (`10 - competitive_pricing`), α becomes **+0.571** — positive and interpretable, though still below 0.70 largely because the scale has only two items. Report this limitation honestly.
+
+# Debug & Reorder: Parsons Problem & AI Code Audit
+
+**3.1 (Parsons Problem)** Correct order: **G → B → C → E → A → F → D**.
+
+If Step C (dropping low-MSA items and recomputing KMO) is moved *after* Step E (choosing how many factors to keep), an isolated variable like `new_products` stays in the matrix, distorts the eigenvalue/scree structure (creating a fake single-item component), and alters all other variables' partial correlations before rotation.
+
+**3.2 (AI-Generated Code Audit)** See `workshops/workshop-02/02_audit_buggy_pca_solutions.R` for the full runnable fixes and `stopifnot()` checks:
+
+| # | Bug | What it silently breaks | Exact fix | `stopifnot()` check |
+|---|---|---|---|---|
+| 1 | `id` & `purchase_level` + default `scale. = FALSE` | `purchase_level` (0–100) and `id` hijack PC1 | Use explicit `ratings_13` and `scale. = TRUE` | `!any(c("id","purchase_level") %in% cols)` and `sum(sdev^2) == p` |
+| 2 | Uses `pc$rotation` as loadings | Confuses eigenvectors with correlations; undercounts loadings ≥ 0.40 | `sweep(pc$rotation, 2, pc$sdev, "*")` | `colSums(loadings^2) == sdev^2` |
+| 3 | Skips KMO/MSA & cross-loading checks | Keeps isolated (`new_products`, `price_flexibility`) and cross-loaded (`product_line`) items | Drop low MSA one at a time, check squared-loading ratio | `all(psych::KMO(...)$MSAi >= 0.50)` |
+| 4 | Raw `competitive_pricing` in `alpha()` and `rowMeans()` | Opposing signs cancel out (α = -1.329) | Use `competitive_pricing_rev = 10 - competitive_pricing` | `alpha_fixed > 0` |
+| 5 | Raw PC1 sign in stress index | All loadings negative → labels calmest months as crisis peaks | Flip PC1 if `cor(pc1, vix_z) < 0` | `cor(stress_index, vix_z) > 0` |
+| 6 | All 13 collinear ratings, `k = 5`, `nstart = 1`, no silhouette | Triple-counts service, lands in random local optimum, overclaims segments | 5 surrogates, Ward → k-means, elbow + silhouette + ANOVA | Report silhouette honestly alongside validation tests |
+
+# Clustering & Honest Validation
+
+**4.1**
+
+```{r}
+cluster_vars <- c(
+  "product_quality", "technical_support", "salesforce_image",
+  "new_products", "delivery_speed"
+)
+z_clust <- hbat[, cluster_vars]
+
+hc <- hclust(dist(z_clust), method = "ward.D2")
+cl_3 <- cutree(hc, k = 3)
+centers_3 <- z_clust |>
+  mutate(cl = cl_3) |>
+  group_by(cl) |>
+  summarise(across(everything(), mean), .groups = "drop") |>
+  select(-cl)
+
+km_3 <- kmeans(z_clust, centers = centers_3)
+sil_3 <- mean(cluster::silhouette(km_3$cluster, dist(z_clust))[, 3])
+
+set.seed(901)
+km_4 <- kmeans(z_clust, centers = 4, nstart = 50)
+sil_4 <- mean(cluster::silhouette(km_4$cluster, dist(z_clust))[, 3])
+
+round(c(sil_k3_hybrid = sil_3, sil_k4 = sil_4), 3)
+```
+
+**4.2**
+
+```{r}
+seg <- factor(km_3$cluster)
+round(c(
+  satisfaction_p        = summary(aov(hbat$satisfaction ~ seg))[[1]][1, 5],
+  likely_to_recommend_p = summary(aov(hbat$likely_to_recommend ~ seg))[[1]][1, 5]
+), 3)
+```
+
+**4.3** Using five representative ratings, we group HBAT's 100 customers into three profiles: loyal quality fans who value innovation (n = 26), quality-satisfied customers who see fewer new products (n = 47), and customers outside North America who rate quality lower but like the sales staff (n = 27). However, the mean silhouette width is only about 0.20 (below 0.25), which tells us these are **gradual differences along a continuum**, not sharply separated natural groups. Treat the three segments as practical action categories rather than fixed customer types, and note that they predict likelihood to recommend (p = 0.044) better than overall satisfaction (p = 0.149).
+
+# Create & Transfer (Independent Analysis)
+
+**5.1 (Transfer to Workshop 1's global development dataset, 2020)**
+
+```{r}
+dev_2020 <- read_csv(
+  here("data", "raw", "global_development_intro.csv"),
+  show_col_types = FALSE
+) |>
+  filter(year == 2020) |>
+  transmute(
+    country,
+    log_gdp_per_capita = log(gdp_per_capita_ppp),
+    life_expectancy,
+    youth_unemployment,
+    internet_use,
+    log_population     = log(population)
+  )
+
+dev_cols <- c(
+  "log_gdp_per_capita", "life_expectancy",
+  "youth_unemployment", "internet_use", "log_population"
+)
+
+cat("KMO (5 WDI indicators, 2020):",
+    round(psych::KMO(dev_2020[, dev_cols])$MSA, 3), "\n")
+
+pc_dev <- prcomp(dev_2020[, dev_cols], scale. = TRUE)
+pc1_dev <- pc_dev$x[, 1]
+load_dev <- sweep(pc_dev$rotation, 2, pc_dev$sdev, FUN = "*")[, 1]
+
+# Align sign so higher PC1 = higher life expectancy
+if (cor(pc1_dev, dev_2020$life_expectancy) < 0) {
+  pc1_dev <- -pc1_dev
+  load_dev <- -load_dev
+}
+stopifnot(cor(pc1_dev, dev_2020$life_expectancy) > 0)
+
+cat("PC1 variance share:", round(100 * pc_dev$sdev[1]^2 / 5, 1), "%\n")
+print(round(load_dev, 3))
+
+dev_ranked <- dev_2020 |>
+  mutate(dev_index_pc1 = round(pc1_dev, 2)) |>
+  arrange(desc(dev_index_pc1)) |>
+  select(country, dev_index_pc1, life_expectancy, internet_use)
+
+head(dev_ranked, 5)
+tail(dev_ranked, 5)
+```
+
+`log_population` contributes the least to PC1 because a country's total population size moves largely independently of its GDP per capita, life expectancy, and internet adoption — so it shares little common variance with the "development" axis.
+
+**5.2 (Capstone Phase 2 leave-one-indicator-out stability check)**
+
+```{r}
+set.seed(901)
+n_months <- 120
+latent_stress <- as.numeric(
+  arima.sim(model = list(ar = 0.85), n = n_months, sd = sqrt(1 - 0.85^2))
+)
+macro_sim <- tibble(
+  vix_z     = 0.90 * latent_stress + rnorm(n_months, 0, sqrt(1 - 0.90^2)),
+  oil_vol_z = 0.80 * latent_stress + rnorm(n_months, 0, sqrt(1 - 0.80^2)),
+  gscpi_z   = 0.70 * latent_stress + rnorm(n_months, 0, sqrt(1 - 0.70^2)),
+  usd_z     = 0.60 * latent_stress + rnorm(n_months, 0, sqrt(1 - 0.60^2)),
+  food_z    = 0.30 * latent_stress + rnorm(n_months, 0, sqrt(1 - 0.30^2))
+)
+
+stress_cols <- names(macro_sim)
+pc_full <- prcomp(macro_sim, scale. = TRUE)
+pc1_full <- pc_full$x[, 1]
+if (cor(pc1_full, macro_sim$vix_z) < 0) pc1_full <- -pc1_full
+
+loo_tbl <- map_dfr(stress_cols, \(dropped) {
+  keep <- setdiff(stress_cols, dropped)
+  pc_sub <- prcomp(macro_sim[, keep], scale. = TRUE)
+  s_sub <- pc_sub$x[, 1]
+  if (cor(s_sub, macro_sim[[keep[1]]]) < 0) s_sub <- -s_sub
+  tibble(
+    dropped_indicator = dropped,
+    pc1_var_pct       = round(100 * pc_sub$sdev[1]^2 / length(keep), 1),
+    cor_with_full_pc1 = round(cor(s_sub, pc1_full), 3)
+  )
+})
+loo_tbl
+```
+
+Every leave-one-out index stays strongly correlated with the full 5-indicator PC1 (r > 0.96 even when dropping `vix_z`), showing the signal is **broadly shared** rather than driven by a single series. Notice that dropping the weakly linked `food_z` actually *raises* PC1's variance share — an important clue when choosing which indicators belong in a Capstone stress index.

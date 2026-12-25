@@ -4,9 +4,11 @@
 data/
 ├── raw/          original files, never edited by hand (committed to Git)
 ├── processed/    cleaned files, rebuilt by scripts (NOT committed)
-│   └── workshop-01/
+│   ├── workshop-01/
+│   └── workshop-02/
 └── metadata/     codebooks and data dictionaries (committed)
-    └── workshop-01/
+    ├── workshop-01/
+    └── workshop-02/
 ```
 
 Each workshop gets its own subfolder inside `processed/` and `metadata/`.
@@ -42,3 +44,25 @@ Metadata:
 ### Important limitation (links to Lecture 1, "Sampling frame")
 
 The 19 countries were **chosen**, not randomly sampled. Results describe these 19 countries only. They are not an estimate for "the world".
+
+### `raw/hbat.csv` (Workshop 2)
+
+| Item | Value |
+|---|---|
+| Original file name | `hbat.csv` |
+| Source | Hair, Black, Babin & Anderson (2019), *Multivariate Data Analysis*, 8th ed., HBAT customer survey companion dataset |
+| Rows | 100 business customers |
+| Columns | 24 (`ID`, 5 profile variables, 13 perception ratings on 0–10 scales, 5 outcome/loyalty variables) |
+| Unit of analysis | one B2B customer firm |
+| Structure | cross-sectional survey (no missing values) |
+| SHA-256 | `58d7f89474e2cc9857f7cad1e31f3a095e62fb39413486917e0651a9a425ea88` |
+
+Metadata:
+
+- `metadata/workshop-02/hbat_dictionary.csv`: full dictionary of all 24 columns, including original textbook codes (`X1`–`X23`), measurement scales, roles in Workshop 2, and cleaning/reverse-scoring decisions.
+
+### Notes on `hbat.csv`
+
+1. Column names are converted to `snake_case` by `workshops/workshop-02/01_prepare_hbat.R`; the raw file in `data/raw/` is never edited.
+2. Categorical codes (`CustomerType`, `IndustryType`, `FirmSize`, `Region`, `DistributionSystem`, `StrategicAlliance`) are converted into labelled factors (`customer_type` is ordered: `<1 year` < `1-5 years` < `>5 years`).
+3. HBAT is a fictional textbook dataset designed to behave like real B2B survey data. Treat findings as methodological practice rather than empirical facts about a real paper manufacturer.

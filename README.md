@@ -14,8 +14,8 @@ This repository is designed for advanced data analysis training in R for master'
 | Workshop | Title | Core topic | Dataset |
 | --- | --- | --- | --- |
 | 1 | R for Reproducible Data Analysis | Project structure, import, cleaning, reshaping, dates, missing values, descriptive stats, ggplot2, transformations, documentation, reproducible workflow | World Bank WDI: 19 countries × 2000–2020 (`data/raw/global_development_intro.csv`) |
-| 2 | Regression Diagnostics & Multivariate Methods in R | OLS diagnostics, robust SEs, VIF, transformations, PCA/EFA workflow, scree/loadings/scores, optional clustering | Country-context dataset; Global Findex; Polish Companies Bankruptcy dataset |
-| 3 | Panel & Time-Series Analysis in R | Panel declaration, pooled/FE/RE, clustered SEs, stationarity tests, ACF/PACF, ARIMA/ARDL, VAR/IRF | WDI/Gapminder panel; IMF/FRED/CBE macro series |
+| 2 | PCA, Factor Analysis & Clustering in R | Multicollinearity & VIF, PCA (eigenvalues, scree, scaling, loadings, scores), KMO/Bartlett, EFA & Varimax/Oblimin rotation, Cronbach's alpha, Ward + k-means clustering, macro stress-index bridge | HBAT B2B customer survey (`data/raw/hbat.csv`) + simulated monthly stress indicators |
+| 3 | Time Series Analysis in R | Time-series structure, log transforms, classical & STL decomposition, seasonal adjustment, stationarity (ACF, ADF, KPSS), differencing, spurious regression & HAC SEs, AR/MA/ARIMA & innovations | Built-in R series (`AirPassengers`, `EuStockMarkets`, `co2`, `nottem`) & macro series |
 | 4 | Quantitative Text Analysis in R | quanteda corpus workflow, tokenization, DFM, TF-IDF, dictionary scoring, classifier evaluation, optional topic/embedding demo | BIS central bank speeches subset |
 
 ## Repository structure
@@ -48,6 +48,15 @@ advanced-data-analysis-r/
 │   │   ├── solutions.qmd
 │   │   └── glossary.md
 │   ├── workshop-02/
+│   │   ├── README.md                   objectives, pedagogy, setup
+│   │   ├── 01_prepare_hbat.R           pipeline: raw -> clean
+│   │   ├── workshop-02-walkthrough.R   PRIMM teaching script (PCA, EFA, clustering, stress-index bridge)
+│   │   ├── 02_audit_buggy_pca.R        erroneous example / AI-code audit lab (6 silent bugs)
+│   │   ├── 02_audit_buggy_pca_solutions.R
+│   │   ├── exercises.qmd               Use–Modify–Debug/Reorder–Create
+│   │   ├── solutions.qmd
+│   │   ├── report.qmd                  portfolio report template (Quarto)
+│   │   └── glossary.md
 │   ├── workshop-03/
 │   └── workshop-04/
 └── outputs/                  figures, tables, reports (rebuilt by code)
@@ -121,9 +130,11 @@ Core packages may include:
 - `vars`
 - `quanteda`
 - `tidytext`
-- `factoextra`
-- `FactoMineR`
+- `psych`
+- `GPArotation`
 - `cluster`
+- `urca`
+- `tseries`
 - `renv`
 - `quarto`
 
