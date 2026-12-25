@@ -1,0 +1,189 @@
+---
+title: "Seasonality, Stationarity, and Macroeconomic Stress Dynamics"
+subtitle: "Workshop 3 portfolio report: decomposition, stationarity testing, HAC inference, and shock detection"
+author: "Your Name"
+date: today
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    number-sections: true
+    code-fold: true
+    code-summary: "Show the code"
+    embed-resources: true
+    theme: cosmo
+    fig-width: 8
+    fig-height: 5
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+library(tidyverse)
+library(here)
+library(forecast)
+library(urca)
+library(sandwich)
+library(lmtest)
+library(broom)
+
+clean_file <- here("data", "processed", "workshop-03", "macro_stress_clean.rds")
+if (!file.exists(clean_file)) {
+  source(here("workshops", "workshop-03", "01_prepare_ts.R"))
+}
+macro_ts <- readRDS(clean_file)
+theme_set(theme_minimal(base_size = 12))
+
+ts_to_tibble <- function(ts_obj, value_name = "value") {
+  start_dt <- make_date(start(ts_obj)[1], start(ts_obj)[2], 1)
+  tibble(
+    date = seq.Date(start_dt, by = "month", length.out = length(ts_obj)),
+    !!value_name := as.numeric(ts_obj)
+  )
+}
+
+stationarity_row <- function(x, label, adf_type = "drift", kpss_type = "mu") {
+  adf  <- ur.df(x, type = adf_type, lags = 12, selectlags = "AIC")
+  kpss <- ur.kpss(x, type = kpss_type)
+  tibble(
+    Series = label,
+    `ADF stat` = as.numeric(adf@teststat[1, 1]),
+    `ADF 5% cv` = as.numeric(adf@cval[1, "5pct"]),
+    `KPSS stat` = as.numeric(kpss@teststat),
+    `KPSS 5% cv` = as.numeric(kpss@cval[1, "5pct"])
+  )
+}
+```
+
+# Question
+
+How do we separate true underlying trends and unexpected shocks from seasonality and persistence in monthly time series — and why do naive comparisons, default unit-root tests, and classical standard errors mislead?
+
+# Data and Chronological Integrity
+
+- **Built-in series:** `AirPassengers` (1949–1960, n = 144), `co2` (1959–1997, n = 468), `nottem` (1920–1939, n = 240), and `EuStockMarkets[, "DAX"]` (1991–1998, n = 1,860).
+- **Macro-stress series:** `data/raw/macro_stress_ts.csv` (`r nrow(macro_ts)` monthly rows, `r min(macro_ts$month)` to `r max(macro_ts$month)`), verified for strictly ascending monthly spacing with no gaps by `workshops/workshop-03/01_prepare_ts.R`.
+- **Full documentation:** `data/metadata/workshop-03/macro_stress_ts_dictionary.csv`.
+
+# Part A: Decomposition, Stationarity & Airline ARIMA Forecast
+
+```{r}
+#| label: ap-decomp
+ap <- AirPassengers
+lap <- log(ap)
+d_ap <- decompose(lap, type = "additive")
+sa_ap <- exp(lap - d_ap$seasonal)
+
+sep_raw <- as.numeric(window(ap, c(1960, 9), c(1960, 9)))
+oct_raw <- as.numeric(window(ap, c(1960, 10), c(1960, 10)))
+sep_sa  <- as.numeric(window(sa_ap, c(1960, 9), c(1960, 9)))
+oct_sa  <- as.numeric(window(sa_ap, c(1960, 10), c(1960, 10)))
+```
+
+In raw form, international airline passengers appear to drop **`r round(100 * (oct_raw / sep_raw - 1), 1)`%** from September to October 1960 (`r sep_raw` → `r oct_raw`). After log-additive seasonal adjustment, underlying demand actually **rose `r round(100 * (oct_sa / sep_sa - 1), 1)`%** (`r round(sep_sa, 1)` → `r round(oct_sa, 1)`).
+
+```{r}
+#| label: tbl-stationarity
+#| tbl-cap: "Joint ADF (lags = 12, AIC) and KPSS stationarity tests."
+dax <- as.numeric(EuStockMarkets[, "DAX"])
+dax_ret <- 100 * diff(log(dax))
+
+bind_rows(
+  stationarity_row(dax, "DAX level", "trend", "tau"),
+  stationarity_row(dax_ret, "DAX daily returns (%)", "drift", "mu"),
+  stationarity_row(as.numeric(lap), "log(AirPassengers)", "trend", "tau"),
+  stationarity_row(as.numeric(diff(diff(lap, 12))), "diff + diff12 log(AP)", "drift", "mu"),
+  stationarity_row(macro_ts$stress, "macro_ts$stress", "drift", "mu"),
+  stationarity_row(macro_ts$growth, "macro_ts$growth", "drift", "mu")
+) |>
+  knitr::kable(digits = 3)
+```
+
+```{r}
+#| label: fig-airline-fc
+#| fig-cap: "24-month Airline ARIMA(0,1,1)(0,1,1)[12] forecast back-transformed with exp()."
+fit_airline <- Arima(lap, order = c(0, 1, 1), seasonal = c(0, 1, 1))
+lb_ap <- Box.test(residuals(fit_airline), lag = 24, type = "Ljung-Box", fitdf = 2)
+fc_log <- forecast(fit_airline, h = 24)
+
+fc_df <- tibble(
+  date = seq.Date(as.Date("1961-01-01"), by = "month", length.out = 24),
+  mean = exp(as.numeric(fc_log$mean)),
+  lo80 = exp(as.numeric(fc_log$lower[, 1])),
+  hi80 = exp(as.numeric(fc_log$upper[, 1])),
+  lo95 = exp(as.numeric(fc_log$lower[, 2])),
+  hi95 = exp(as.numeric(fc_log$upper[, 2]))
+)
+
+ggplot() +
+  geom_line(data = ts_to_tibble(ap, "passengers"),
+            aes(date, passengers), colour = "grey30", linewidth = 0.7) +
+  geom_ribbon(data = fc_df, aes(date, ymin = lo95, ymax = hi95),
+              fill = "steelblue", alpha = 0.20) +
+  geom_ribbon(data = fc_df, aes(date, ymin = lo80, ymax = hi80),
+              fill = "steelblue", alpha = 0.35) +
+  geom_line(data = fc_df, aes(date, mean),
+            colour = "steelblue", linewidth = 0.9) +
+  labs(x = NULL, y = "Passengers (thousands)")
+```
+
+The Airline model residuals pass the Ljung-Box white-noise test (lag 24, p = `r round(lb_ap$p.value, 3)`).
+
+# Part B: HAC Inference & AR(1) Shock Detection
+
+```{r}
+#| label: tbl-hac
+#| tbl-cap: "OLS regression of monthly activity growth on the stress index: classical vs Newey-West HAC SEs."
+m_growth <- lm(growth ~ stress, data = macro_ts)
+hac_12 <- coeftest(m_growth, vcov = NeweyWest(m_growth, lag = 12, prewhite = FALSE))
+resid_acf1 <- acf(resid(m_growth), plot = FALSE)$acf[2]
+
+tibble(
+  Estimator = c("OLS (classical SE)", "OLS (Newey-West HAC, lag = 12)"),
+  Slope = c(coef(m_growth)[2], hac_12[2, 1]),
+  SE = c(summary(m_growth)$coefficients[2, 2], hac_12[2, 2]),
+  `t statistic` = c(summary(m_growth)$coefficients[2, 3], hac_12[2, 3]),
+  `p-value` = c(summary(m_growth)$coefficients[2, 4], hac_12[2, 4])
+) |>
+  knitr::kable(digits = 4)
+```
+
+Because residual lag-1 autocorrelation is **`r round(resid_acf1, 3)`**, classical SEs dramatically overstate precision. Newey-West HAC SEs (lag 12) keep the exact same slope (`r round(coef(m_growth)[2], 3)`) while widening the SE by **`r round(hac_12[2, 2] / summary(m_growth)$coefficients[2, 2], 2)`×**.
+
+```{r}
+#| label: fig-innovations
+#| fig-cap: "AR(1) standardised innovations isolate unexpected monthly stress surprises (dashed lines = ±2 SD)."
+fit_ar1 <- Arima(macro_ts$stress, order = c(1, 0, 0))
+innov_df <- macro_ts |>
+  mutate(innov_z = as.numeric(scale(residuals(fit_ar1))))
+
+ggplot(innov_df, aes(month_date, innov_z)) +
+  geom_line(colour = "steelblue", linewidth = 0.65) +
+  geom_hline(yintercept = c(-2, 2), linetype = "dashed", colour = "#B2182B") +
+  labs(x = NULL, y = "Standardised AR(1) innovation")
+```
+
+# Key Findings
+
+1. **Seasonal adjustment flips the story:** raw autumn declines mask real underlying growth in `AirPassengers`.
+2. **Joint testing matters:** `macro_ts$stress` illustrates why ADF and KPSS can disagree under high persistence (AR(1) φ ≈ `r round(coef(fit_ar1)["ar1"], 2)`).
+3. **Serial correlation demands HAC inference:** classical SEs understate uncertainty nearly twofold on monthly macro regressions.
+4. **Innovations pinpoint shocks better than levels:** `r sum(abs(innov_df$innov_z) > 2.0)` months cross |z| > 2.0, vs `r sum(abs(innov_df$innov_z) > 2.5)` months at |z| > 2.5.
+
+# Limitations
+
+- **Simulated macro data:** `macro_stress_ts.csv` demonstrates inference and shock-detection mechanics; real Capstone macro series may also contain structural breaks and missing months.
+- **Mean-only stationarity:** `DAX` daily returns stabilize the mean, yet volatility clusters (calm vs wild stretches) — addressed later by GARCH and regime-switching models.
+- **Association, not causation:** the stress–growth slope is descriptive; dynamic lagged effects require ARDL or VAR frameworks.
+
+# Reproducibility
+
+```{r}
+#| label: session
+#| code-fold: false
+sessionInfo()
+```
