@@ -1,0 +1,209 @@
+---
+title: "Workshop 2 — Exercises"
+subtitle: "PCA, Factor Analysis & Clustering in R"
+author: "Your Name"
+format:
+  html:
+    toc: true
+    number-sections: true
+    embed-resources: true
+execute:
+  eval: false        # blanks (___) would stop rendering; set to true once filled in
+  warning: false
+  message: false
+---
+
+## How to work on these exercises
+
+- This sheet uses **Use → Modify → Debug / Reorder → Create** so you build judgement rather than memorising syntax.
+- Replace every `___` with your answer, then run the chunk with the green ▶ button.
+- Questions marked ✍️ need a written answer of 1–3 sentences below the question.
+- When finished, switch `eval: false` to `eval: true` and click **Render**. If it renders cleanly, your work is reproducible.
+- Solutions are in `solutions.qmd`. Predict and try first.
+
+```{r}
+#| label: setup
+library(tidyverse)
+library(here)
+library(psych)
+library(cluster)
+library(car)
+library(broom)
+
+source(here("workshops", "workshop-02", "01_prepare_hbat.R"))
+hbat <- readRDS(here("data", "processed", "workshop-02", "hbat_clean.rds"))
+
+ratings_13 <- c(
+  "product_quality", "e_commerce", "technical_support",
+  "complaint_resolution", "advertising", "product_line",
+  "salesforce_image", "competitive_pricing", "warranty_claims",
+  "new_products", "order_billing", "price_flexibility", "delivery_speed"
+)
+ratings_10 <- setdiff(
+  ratings_13,
+  c("new_products", "price_flexibility", "product_line")
+)
+```
+
+# Use & Predict: Multicollinearity and PCA
+
+**1.1** Fit the OLS model of `satisfaction` on `ratings_10` and compute VIFs.
+
+```{r}
+m_10 <- lm(reformulate(ratings_10, response = "satisfaction"), data = hbat)
+car::___(m_10) |> round(2)
+```
+
+**1.2** ✍️ `e_commerce` correlates **positively** (+0.28) with `satisfaction`, yet its OLS coefficient in `m_10` is **negative** (-0.42), even though its VIF is only 2.73. Explain why this happens.
+
+**1.3** Run a **scaled** PCA on all 13 ratings and print the eigenvalues and cumulative proportion of variance.
+
+```{r}
+pc_13 <- prcomp(hbat[, ratings_13], scale. = ___)
+
+tibble(
+  pc          = seq_along(pc_13$sdev),
+  eigenvalue  = pc_13$sdev^___,
+  cum_pct_var = cumsum(100 * eigenvalue / sum(eigenvalue))
+) |>
+  round(3)
+```
+
+**1.4** Compute the **loadings** (correlations of each variable with PC1–PC5), not the raw eigenvectors (`pc_13$rotation`).
+
+```{r}
+load_13 <- sweep(pc_13$rotation, 2, pc_13$___, FUN = "*")
+round(load_13[, 1:5], 3)
+```
+
+**1.5** ✍️ Look at PC5 (`eigenvalue = 1.005`). Which single variable dominates it, and why do we hesitate to keep PC5 as a "dimension" even though it passes Kaiser's rule (λ > 1)?
+
+**1.6** Re-run `prcomp` with `scale. = FALSE` and check the top 3 weights of PC1. ✍️ Why does `competitive_pricing` jump to the top when all ratings use the same 0–10 scale?
+
+```{r}
+pc_unscaled <- prcomp(hbat[, ratings_13], scale. = ___)
+round(sort(abs(pc_unscaled$rotation[, 1]), decreasing = TRUE)[1:3], 3)
+```
+
+# Modify & Compare: KMO, Rotation, Extraction & Reliability
+
+**2.1** Compute overall KMO and individual MSAs for `ratings_13`, then drop the **lowest** item below 0.50 and recompute.
+
+```{r}
+kmo_13 <- psych::KMO(hbat[, ratings_13])
+round(sort(kmo_13$___), 3)
+
+ratings_12 <- setdiff(ratings_13, ___)
+kmo_12 <- psych::KMO(hbat[, ratings_12])
+round(c(overall_kmo = kmo_12$MSA, min_msa = min(kmo_12$MSAi)), 3)
+```
+
+**2.2** ✍️ After dropping `new_products` and `price_flexibility`, we run a 4-factor Varimax rotation on the remaining 11 ratings. `product_line` loads 0.591 on Postsale Service and 0.642 on Product Value. Compute the ratio of the larger squared loading to the smaller squared loading and state the decision using the 1.5 rule of thumb.
+
+**2.3** Compare Varimax (orthogonal) with Oblimin (oblique) on `ratings_10`. Print the largest off-diagonal factor correlation in Oblimin.
+
+```{r}
+f10_obl <- psych::fa(hbat[, ratings_10], nfactors = 4, rotate = ___, fm = "pa")
+round(max(abs(f10_obl$Phi[lower.tri(f10_obl$Phi)])), 3)
+```
+
+**2.4** Compare communalities ($h^2$) from component analysis (`psych::principal`) and common factor analysis (`psych::fa`, `fm = "pa"`) on `ratings_10`. ✍️ Which rating shows the biggest drop, and what does that mean?
+
+```{r}
+p10 <- psych::principal(hbat[, ratings_10], nfactors = 4, rotate = "varimax")
+f10 <- psych::fa(hbat[, ratings_10], nfactors = 4, rotate = "varimax", fm = ___)
+round(cbind(h2_pca = p10$communality, h2_fa = f10$communality,
+            gap = p10$communality - f10$communality), 3)
+```
+
+**2.5** Compute Cronbach's α for `product_value` first using raw `competitive_pricing`, then using `competitive_pricing_rev` (`10 - competitive_pricing`). ✍️ Explain both numbers honestly (including why the fixed α is still below 0.70).
+
+```{r}
+alpha_raw   <- psych::alpha(hbat[, c("product_quality", ___)])$total$raw_alpha
+alpha_fixed <- psych::alpha(hbat[, c("product_quality", ___)])$total$raw_alpha
+round(c(alpha_raw = alpha_raw, alpha_fixed = alpha_fixed), 3)
+```
+
+# Debug & Reorder: Parsons Problem & AI Code Audit
+
+**3.1 (Parsons Problem)** ✍️ The 7 steps of a PCA/EFA workflow below are **out of order**. Put the letters (`A`–`G`) in the correct run order, then explain in 1–2 sentences what goes wrong if Step `C` is moved *after* Step `E`.
+
+- **A.** Rotate the retained factors with Varimax to achieve simple structure.
+- **B.** Select the intended rating columns explicitly (no IDs, no outcomes) and check KMO and Bartlett's test.
+- **C.** Drop the single rating with the lowest MSA below 0.50, then recompute KMO before checking again.
+- **D.** Reverse-score any negatively loaded items before computing Cronbach's α and summated scales.
+- **E.** Inspect eigenvalues, scree plot, and variance explained to choose candidate numbers of factors.
+- **F.** Check rotated loadings for cross-loadings (squared-loading ratio < 1.5); drop if needed and rerun.
+- **G.** Import the clean dataset and run `stopifnot()` checks on dimensions, ranges, and missing values.
+
+**3.2 (AI-Generated Code Audit)** Open and run `workshops/workshop-02/02_audit_buggy_pca.R`. It runs with **zero R errors**, yet contains **6 silent bugs**. Complete the audit table below before opening `02_audit_buggy_pca_solutions.R`.
+
+| # | Bug (task / line) | What it silently breaks | Exact fix | `stopifnot()` check |
+|---|---|---|---|---|
+| 1 | | | | |
+| 2 | | | | |
+| 3 | | | | |
+| 4 | | | | |
+| 5 | | | | |
+| 6 | | | | |
+
+# Clustering & Honest Validation
+
+**4.1** Run the hybrid Ward → k-means workflow on the 5 surrogate ratings (`product_quality`, `technical_support`, `salesforce_image`, `new_products`, `delivery_speed`) for `k = 3`, and compare average silhouette width against `k = 4` (`nstart = 50`).
+
+```{r}
+cluster_vars <- c(
+  "product_quality", "technical_support", "salesforce_image",
+  "new_products", "delivery_speed"
+)
+z_clust <- hbat[, cluster_vars]
+
+hc <- hclust(dist(z_clust), method = "ward.D2")
+cl_3 <- cutree(hc, k = ___)
+centers_3 <- z_clust |>
+  mutate(cl = cl_3) |>
+  group_by(cl) |>
+  summarise(across(everything(), mean), .groups = "drop") |>
+  select(-cl)
+
+km_3 <- kmeans(z_clust, centers = centers_3)
+sil_3 <- mean(cluster::silhouette(km_3$cluster, dist(z_clust))[, 3])
+
+set.seed(901)
+km_4 <- kmeans(z_clust, centers = 4, nstart = ___)
+sil_4 <- mean(cluster::silhouette(km_4$cluster, dist(z_clust))[, 3])
+
+round(c(sil_k3_hybrid = sil_3, sil_k4 = sil_4), 3)
+```
+
+**4.2** Test whether the 3 segments differ on two variables **not used** to build the clusters: `satisfaction` and `likely_to_recommend`.
+
+```{r}
+seg <- factor(km_3$cluster)
+round(c(
+  satisfaction_p        = summary(aov(hbat$satisfaction ~ seg))[[1]][1, 5],
+  likely_to_recommend_p = summary(aov(hbat$___ ~ seg))[[1]][1, 5]
+), 3)
+```
+
+**4.3** ✍️ Write a 3-sentence memo to HBAT's management summarizing what the 3 segments show — **and** honestly warning them what a mean silhouette around 0.20 means.
+
+# Create & Transfer (Independent Analysis)
+
+**5.1 (Transfer to Workshop 1's dataset)** Load `data/raw/global_development_intro.csv`, filter to `year == 2020`, and build a PCA development index from 5 numeric indicators: `log_gdp_per_capita = log(gdp_per_capita_ppp)`, `life_expectancy`, `youth_unemployment`, `internet_use`, and `log_population = log(population)`.
+
+1. Check overall KMO and correlations.
+2. Run `prcomp(..., scale. = TRUE)`.
+3. Align the sign of PC1 so **higher PC1 = higher life expectancy**.
+4. Report PC1's variance share, loadings, and the top 5 and bottom 5 countries on PC1.
+5. ✍️ Explain which indicator contributes the *least* to PC1 and why.
+
+```{r}
+# Write your own code here (no blanks given!)
+```
+
+**5.2 (Capstone Phase 2 stability check)** On the simulated monthly stress dataset (`set.seed(901)`, 120 months, 5 indicators), write a loop that drops each indicator one at a time, re-runs scaled PCA, aligns the sign, and correlates the reduced PC1 with the full 5-indicator PC1. ✍️ Is the index broad, or driven by one single indicator?
+
+```{r}
+# Write your own code here (no blanks given!)
+```

@@ -12,7 +12,7 @@
 
 workshop_packages <- list(
   `1` = c("tidyverse", "here"),
-  `2` = c("broom", "car", "sandwich", "lmtest", "factoextra", "FactoMineR", "cluster"),
+  `2` = c("psych", "GPArotation", "cluster", "car", "broom"),
   `3` = c("plm", "fixest", "forecast", "vars"),
   `4` = c("quanteda", "tidytext")
 )
