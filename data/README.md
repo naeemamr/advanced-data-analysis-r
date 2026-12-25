@@ -5,10 +5,12 @@ data/
 ├── raw/          original files, never edited by hand (committed to Git)
 ├── processed/    cleaned files, rebuilt by scripts (NOT committed)
 │   ├── workshop-01/
-│   └── workshop-02/
+│   ├── workshop-02/
+│   └── workshop-03/
 └── metadata/     codebooks and data dictionaries (committed)
     ├── workshop-01/
-    └── workshop-02/
+    ├── workshop-02/
+    └── workshop-03/
 ```
 
 Each workshop gets its own subfolder inside `processed/` and `metadata/`.
@@ -66,3 +68,28 @@ Metadata:
 1. Column names are converted to `snake_case` by `workshops/workshop-02/01_prepare_hbat.R`; the raw file in `data/raw/` is never edited.
 2. Categorical codes (`CustomerType`, `IndustryType`, `FirmSize`, `Region`, `DistributionSystem`, `StrategicAlliance`) are converted into labelled factors (`customer_type` is ordered: `<1 year` < `1-5 years` < `>5 years`).
 3. HBAT is a fictional textbook dataset designed to behave like real B2B survey data. Treat findings as methodological practice rather than empirical facts about a real paper manufacturer.
+
+### `raw/macro_stress_ts.csv` (Workshop 3)
+
+| Item | Value |
+|---|---|
+| Original file name | `lecture4_ts.csv` |
+| Source | BINF 901 simulated monthly macroeconomic stress and activity growth series |
+| Rows | 240 monthly observations (`2006-01` to `2025-12`) |
+| Columns | 3 (`month`, `stress`, `growth`) |
+| Unit of analysis | one calendar month |
+| Structure | regular monthly time series (no missing values) |
+| SHA-256 | `bb6262ad2d9124319b8d3a23f8bcd8168efe7f2f7cf0c33b6ffdb2e8248d83af` |
+
+Metadata:
+
+- `metadata/workshop-03/macro_stress_ts_dictionary.csv`: full dictionary of `macro_stress_ts.csv` (raw + derived columns) plus the four built-in R time series used in Workshop 3.
+
+### Built-in R series used in Workshop 3
+
+| R object | Frequency & span | Observations | Role in Workshop 3 |
+|---|---|---|---|
+| `AirPassengers` | Monthly, 1949–1960 | 144 | Logs, classical/STL decomposition, seasonal adjustment, Airline ARIMA |
+| `co2` | Monthly, 1959–1997 | 468 | Decomposition comparison & chronological holdout forecast |
+| `nottem` | Monthly, 1920–1939 | 240 | Seasonal-only decomposition & stationarity contrast |
+| `EuStockMarkets[, "DAX"]` | Daily trading days, 1991–1998 | 1,860 | Random walk / unit root, log returns, volatility clustering |
