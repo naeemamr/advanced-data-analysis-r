@@ -58,6 +58,15 @@ advanced-data-analysis-r/
 │   │   ├── report.qmd                  portfolio report template (Quarto)
 │   │   └── glossary.md
 │   ├── workshop-03/
+│   │   ├── README.md                   objectives, pedagogy, setup
+│   │   ├── 01_prepare_ts.R             pipeline: raw -> clean
+│   │   ├── workshop-03-walkthrough.R   PRIMM teaching script (decomposition, stationarity, HAC, ARIMA, innovations)
+│   │   ├── 02_audit_buggy_ts.R         erroneous example / AI-code audit lab (6 silent bugs)
+│   │   ├── 02_audit_buggy_ts_solutions.R
+│   │   ├── exercises.qmd               Use–Modify–Debug/Reorder–Create
+│   │   ├── solutions.qmd
+│   │   ├── report.qmd                  portfolio report template (Quarto)
+│   │   └── glossary.md
 │   └── workshop-04/
 └── outputs/                  figures, tables, reports (rebuilt by code)
 ```

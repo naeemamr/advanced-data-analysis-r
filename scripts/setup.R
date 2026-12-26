@@ -13,7 +13,8 @@
 workshop_packages <- list(
   `1` = c("tidyverse", "here"),
   `2` = c("psych", "GPArotation", "cluster", "car", "broom"),
-  `3` = c("plm", "fixest", "forecast", "vars"),
+  # Optional alternative for quick adf.test() / kpss.test(): "tseries"
+  `3` = c("forecast", "urca", "sandwich", "lmtest", "broom"),
   `4` = c("quanteda", "tidytext")
 )
 
