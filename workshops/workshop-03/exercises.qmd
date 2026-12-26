@@ -15,11 +15,10 @@ execute:
 
 ## How to work on these exercises
 
-- This sheet uses **Use → Modify → Debug / Reorder → Create** so you practise checking assumptions instead of memorising code.
 - Replace every `___` with your answer, then run the chunk with the green ▶ button.
-- Questions marked ✍️ need a written answer of 1–3 sentences below the question.
-- When finished, switch `eval: false` to `eval: true` and click **Render**. If it renders cleanly, your work is reproducible.
-- Solutions are in `solutions.qmd`. Predict and try first.
+- Questions marked ✍️ need a short written answer (1–3 sentences) below the question.
+- When finished, change `eval: false` to `eval: true` at the top and click **Render**.
+- Solutions are in `solutions.qmd`. Try first!
 
 ```{r}
 #| label: setup
@@ -33,168 +32,184 @@ library(broom)
 
 source(here("workshops", "workshop-03", "01_prepare_ts.R"))
 macro_ts <- readRDS(here("data", "processed", "workshop-03", "macro_stress_clean.rds"))
-ap <- AirPassengers
-lap <- log(ap)
+passengers <- AirPassengers
+log_passengers <- log(passengers)
 ```
 
-# Use & Predict: Order, Logs & Seasonal Adjustment
+# Order, logs & seasonal adjustment
 
-**1.1** Randomly shuffle the built-in `co2` series (`set.seed(901)`) and compare the mean, SD, and lag-1 autocorrelation before and after shuffling.
+**1.1** Randomly shuffle the built-in `co2` series (`set.seed(901)`) and compare its mean, SD, and correlation with the previous month before and after shuffling.
 
 ```{r}
 set.seed(901)
-co2_shuf <- sample(as.numeric(___))
+co2_shuffled <- sample(as.numeric(___))
 
 tibble(
-  version  = c("Original co2", "Shuffled co2"),
-  mean     = round(c(mean(co2), mean(co2_shuf)), 2),
-  sd       = round(c(sd(co2), sd(co2_shuf)), 2),
-  acf_lag1 = round(c(
+  version = c("Original co2", "Shuffled co2"),
+  mean = round(c(mean(co2), mean(co2_shuffled)), 2),
+  sd = round(c(sd(co2), sd(co2_shuffled)), 2),
+  corr_with_last_month = round(c(
     acf(co2, plot = FALSE)$acf[2],
-    acf(co2_shuf, plot = FALSE)$acf[2]
+    acf(co2_shuffled, plot = FALSE)$acf[2]
   ), 3)
 )
 ```
 
 **1.2** ✍️ Explain why we take logs of `AirPassengers` before decomposing, and why we must **not** take logs of `nottem` or `macro_ts$stress`.
 
-**1.3** Decompose `lap` (`log(AirPassengers)`) and compute the seasonally adjusted `%` change from September 1960 to October 1960. (Remember: wrap `window()` in `as.numeric()`!)
+**1.3** Decompose `log_passengers` and compute the seasonally adjusted `%` change from September 1960 to October 1960. (Wrap single-value `window()` results in `as.numeric()`.)
 
 ```{r}
-d_ap <- decompose(lap, type = ___)
-sa_ap <- exp(lap - d_ap$___)
+passengers_decomp <- decompose(log_passengers, type = ___)
+passengers_adjusted <- exp(log_passengers - passengers_decomp$___)
 
-sep_sa <- as.numeric(window(sa_ap, c(1960, 9), c(1960, 9)))
-oct_sa <- as.numeric(window(sa_ap, c(1960, 10), c(1960, 10)))
-round(100 * (oct_sa / sep_sa - 1), 1)
+sep_adj <- as.numeric(window(passengers_adjusted, c(1960, 9), c(1960, 9)))
+oct_adj <- as.numeric(window(passengers_adjusted, c(1960, 10), c(1960, 10)))
+round(100 * (oct_adj / sep_adj - 1), 1)
 ```
 
-# Modify & Compare: Stationarity, ADF vs KPSS & Differencing
+# Stationarity, ADF vs KPSS & differencing
 
-**2.1** Compare the mean and SD of the first half vs second half of `nottem` and `EuStockMarkets[, "DAX"]`. ✍️ Which one looks stationary?
+**2.1** Compare the mean and SD of the first half vs second half of `nottem` and `EuStockMarkets[, "DAX"]`. ✍️ Which one looks stable over time?
 
 ```{r}
-halves <- function(x, nm) {
-  mid <- floor(length(x) / 2)
+compare_halves <- function(values, name) {
+  half <- floor(length(values) / 2)
   tibble(
-    series  = nm,
-    mean_h1 = round(mean(x[1:mid]), 2),
-    mean_h2 = round(mean(x[(mid + 1):length(x)]), 2),
-    sd_h1   = round(sd(x[1:mid]), 2),
-    sd_h2   = round(sd(x[(mid + 1):length(x)]), 2)
+    series = name,
+    mean_first_half = round(mean(values[1:half]), 2),
+    mean_second_half = round(mean(values[(half + 1):length(values)]), 2),
+    sd_first_half = round(sd(values[1:half]), 2),
+    sd_second_half = round(sd(values[(half + 1):length(values)]), 2)
   )
 }
 
 bind_rows(
-  halves(as.numeric(___), "nottem"),
-  halves(as.numeric(EuStockMarkets[, "DAX"]), "DAX level")
+  compare_halves(as.numeric(___), "nottem temperature"),
+  compare_halves(as.numeric(EuStockMarkets[, "DAX"]), "DAX closing level")
 )
 ```
 
-**2.2** Run `ur.df()` with `lags = 1` vs `lags = 12, selectlags = "AIC"` on `log(AirPassengers)`. ✍️ Why do the two conclusions contradict each other?
+**2.2** Run `ur.df()` with `lags = 1` vs `lags = 12, selectlags = "AIC"` on `log_passengers`. ✍️ Why do the two results disagree?
 
 ```{r}
-adf_1  <- ur.df(as.numeric(lap), type = "trend", lags = ___)
-adf_12 <- ur.df(as.numeric(lap), type = "trend", lags = ___, selectlags = "AIC")
+adf_lag1  <- ur.df(as.numeric(log_passengers), type = "trend", lags = ___)
+adf_lag12 <- ur.df(as.numeric(log_passengers), type = "trend", lags = ___, selectlags = "AIC")
 
 round(c(
-  stat_lag1  = adf_1@teststat[1, 1],
-  stat_lag12 = adf_12@teststat[1, 1],
-  cv_5pct    = adf_12@cval[1, "5pct"]
+  stat_lag1  = adf_lag1@teststat[1, 1],
+  stat_lag12 = adf_lag12@teststat[1, 1],
+  cv_5pct    = adf_lag12@cval[1, "5pct"]
 ), 2)
 ```
 
-**2.3** Run `ur.kpss()` on both `DAX` level (`type = "tau"`) and `DAX` daily returns (`100 * diff(log(dax))`, `type = "mu"`). Print the test statistic next to its 5% critical value (`@cval[1, "5pct"]`).
+**2.3** Run `ur.kpss()` on `dax_level` (`type = "tau"`) and `dax_daily_returns` (`type = "mu"`). Print each test statistic next to its 5% critical value (`@cval[1, "5pct"]`).
 
 ```{r}
-dax <- as.numeric(EuStockMarkets[, "DAX"])
-dax_ret <- 100 * diff(log(dax))
+dax_level <- as.numeric(EuStockMarkets[, "DAX"])
+dax_daily_returns <- 100 * diff(log(dax_level))
 
-k_lvl <- ur.kpss(dax, type = ___)
-k_ret <- ur.kpss(dax_ret, type = ___)
+kpss_level   <- ur.kpss(dax_level, type = ___)
+kpss_returns <- ur.kpss(dax_daily_returns, type = ___)
 
 tibble(
-  series    = c("DAX level", "DAX daily ret (%)"),
-  kpss_stat = round(c(k_lvl@teststat, k_ret@teststat), 3),
-  cv_5pct   = round(c(k_lvl@cval[1, ___], k_ret@cval[1, ___]), 3)
+  series    = c("DAX level", "DAX daily returns (%)"),
+  kpss_stat = round(c(kpss_level@teststat, kpss_returns@teststat), 3),
+  cv_5pct   = round(c(kpss_level@cval[1, ___], kpss_returns@cval[1, ___]), 3)
 )
 ```
 
-# Debug & Reorder: Parsons Problem & AI Code Audit
+# Put the steps in order & spot the bugs
 
-**3.1 (Parsons Problem)** ✍️ The 7 steps of a monthly time-series analysis below are **out of order**. Put the letters (`A`–`G`) in the correct run order, then explain in 1–2 sentences what goes wrong if Step `B` (plotting & log decision) is skipped before Step `A` (decomposition & differencing).
+**3.1** ✍️ The 7 steps of a monthly time-series analysis below are **shuffled**. Put the letters (`A`–`G`) in the right order, then explain in 1–2 sentences what goes wrong if Step `B` is skipped before Step `A`.
 
-- **A.** Decompose into trend, seasonal, and remainder (and seasonally adjust if comparing neighbouring months).
-- **B.** Plot the series over time and decide whether a log transform is appropriate (strictly positive + growing swing).
-- **C.** Difference only as much as needed (Δ for trend, Δ₁₂ for season) and re-run ADF/KPSS.
-- **D.** Evaluate forecasts on a strictly chronological holdout, or extract model innovations to flag surprise shocks.
-- **E.** Check ACF, ADF (with proper lags, e.g. `lags = 12`), and KPSS (opposite null hypotheses!).
-- **F.** Fit the ARIMA model (check Ljung-Box on residuals) or regression (use HAC SEs under serial correlation).
-- **G.** Import raw data, parse real Dates, sort chronologically, and verify monthly spacing with `stopifnot()`.
+- **A.** Split into trend, season, and remainder (and seasonally adjust before comparing nearby months).
+- **B.** Plot the series over time and decide whether to take logs (only if positive with growing swings).
+- **C.** Difference only as much as needed (`Δ` for trend, `Δ₁₂` for season) and recheck ADF/KPSS.
+- **D.** Evaluate forecasts on a later time window, or check model surprises (innovations) for shocks.
+- **E.** Check ACF, ADF (with proper lags like `lags = 12`), and KPSS (opposite questions!).
+- **F.** Fit an ARIMA model (check Ljung-Box on residuals) or regression (use HAC SEs).
+- **G.** Import raw data, parse real Dates, sort chronologically, and check monthly spacing.
 
-**3.2 (AI-Generated Code Audit)** Open and run `workshops/workshop-03/02_audit_buggy_ts.R`. It executes with **zero R errors**, yet contains **6 silent bugs**. Complete the audit table below before opening `02_audit_buggy_ts_solutions.R`.
+**3.2** ✍️ Below is a short snippet someone pasted from an AI assistant. It runs with **zero R errors**, yet contains **4 silent mistakes**. List each mistake and how to fix it.
 
-| # | Bug (task / line) | What it silently breaks | Exact fix | `stopifnot()` check |
-|---|---|---|---|---|
-| 1 | | | | |
-| 2 | | | | |
-| 3 | | | | |
-| 4 | | | | |
-| 5 | | | | |
-| 6 | | | | |
+```r
+# 1. Train/test split on AirPassengers
+set.seed(901)
+passengers_df <- tibble(month_num = 1:144, value = as.numeric(AirPassengers))
+train_rows <- sample(1:144, size = 115)
+trend_model <- lm(value ~ month_num, data = passengers_df[train_rows, ])
 
-# Spurious Regression & HAC Standard Errors
+# 2. Log-transform the stress index
+avg_log_stress <- mean(log(macro_ts$stress), na.rm = TRUE)
 
-**4.1** Reproduce the independent random-walk mirage (`set.seed(303)`, n = 240) in levels and in first differences. ✍️ What happens to `R²`, `t`, and the residual lag-1 ACF after differencing?
+# 3. Check if log_passengers needs differencing
+adf_check <- ur.df(as.numeric(log(AirPassengers)), type = "trend")
+
+# 4. Interpret KPSS on DAX closing level (stat = 3.698, 5% cv = 0.146)
+# "Since 3.698 > 0.146, DAX level is stationary!"
+```
+
+| # | Silent mistake | How to fix it |
+|---|---|---|
+| 1 | | |
+| 2 | | |
+| 3 | | |
+| 4 | | |
+
+# Spurious regression & honest standard errors
+
+**4.1** Reproduce the two independent random walks (`set.seed(303)`, 240 months) in levels and in first differences. ✍️ What happens to `R²`, `t`, and the residual lag-1 correlation after differencing?
 
 ```{r}
 set.seed(303)
-rw_x <- cumsum(rnorm(240))
-rw_y <- cumsum(rnorm(240))
+walk_x <- cumsum(rnorm(240))
+walk_y <- cumsum(rnorm(240))
 
-m_lvl <- lm(rw_y ~ ___)
-m_dif <- lm(diff(rw_y) ~ diff(___))
+reg_levels <- lm(walk_y ~ ___)
+reg_differences <- lm(diff(walk_y) ~ diff(___))
 
 tibble(
-  model      = c("Levels", "Differenced"),
-  r_squared  = round(c(summary(m_lvl)$r.squared, summary(m_dif)$r.squared), 3),
-  t_stat     = round(c(summary(m_lvl)$coefficients[2, 3],
-                       summary(m_dif)$coefficients[2, 3]), 2),
-  resid_acf1 = round(c(acf(resid(m_lvl), plot = FALSE)$acf[2],
-                       acf(resid(m_dif), plot = FALSE)$acf[2]), 3)
+  model = c("Levels", "First differences"),
+  r_squared = round(c(summary(reg_levels)$r.squared,
+                      summary(reg_differences)$r.squared), 3),
+  t_stat = round(c(summary(reg_levels)$coefficients[2, 3],
+                   summary(reg_differences)$coefficients[2, 3]), 2),
+  resid_corr_lag1 = round(c(acf(resid(reg_levels), plot = FALSE)$acf[2],
+                            acf(resid(reg_differences), plot = FALSE)$acf[2]), 3)
 )
 ```
 
-**4.2** On `macro_ts`, fit `lm(growth ~ stress)` and compare the **classical SE**, **Newey-West HAC SE (`lag = 6`)**, and **Newey-West HAC SE (`lag = 12`)**.
+**4.2** On `macro_ts`, fit `lm(growth ~ stress)` and compare the classical SE, Newey-West HAC SE (`lag = 6`), and Newey-West HAC SE (`lag = 12`).
 
 ```{r}
-m_g <- lm(growth ~ stress, data = macro_ts)
-hac_6  <- coeftest(m_g, vcov = NeweyWest(m_g, lag = ___, prewhite = FALSE))
-hac_12 <- coeftest(m_g, vcov = NeweyWest(m_g, lag = ___, prewhite = FALSE))
+reg_growth_stress <- lm(growth ~ stress, data = macro_ts)
+hac_lag6  <- coeftest(reg_growth_stress, vcov = NeweyWest(reg_growth_stress, lag = ___, prewhite = FALSE))
+hac_lag12 <- coeftest(reg_growth_stress, vcov = NeweyWest(reg_growth_stress, lag = ___, prewhite = FALSE))
 
 round(c(
-  slope      = coef(m_g)[2],
-  se_classic = summary(m_g)$coefficients[2, 2],
-  se_hac_6   = hac_6[2, 2],
-  se_hac_12  = hac_12[2, 2]
+  slope      = coef(reg_growth_stress)[2],
+  se_classic = summary(reg_growth_stress)$coefficients[2, 2],
+  se_hac_6   = hac_lag6[2, 2],
+  se_hac_12  = hac_lag12[2, 2]
 ), 4)
 ```
 
-# Create & Transfer (Independent Analysis)
+# Apply it yourself
 
-**5.1 (Chronological holdout forecast on `co2`)** Split the built-in `co2` series (1959–1997) chronologically:
+**5.1 (Honest forecast test on `co2`)** Split the built-in `co2` series (1959–1997) in time order:
 1. Train on 1959–1995 (`window(co2, end = c(1995, 12))`).
-2. Hold out the final 24 months: 1996–1997 (`window(co2, start = c(1996, 1))`).
-3. Fit `Arima(train, order = c(0, 1, 1), seasonal = c(0, 1, 1))` and check Ljung-Box (`lag = 24, fitdf = 2`).
-4. Forecast 24 months ahead and compare **RMSE** and **MAE** against a seasonal naive benchmark (`snaive(train, h = 24)`).
-5. ✍️ Which model wins, and why is this split *honest* compared to a random 80/20 split?
+2. Hold out the last 24 months: 1996–1997 (`window(co2, start = c(1996, 1))`).
+3. Fit `Arima(co2_train, order = c(0, 1, 1), seasonal = c(0, 1, 1))` and check `Box.test(..., lag = 24, type = "Ljung-Box", fitdf = 2)`.
+4. Compare 24-month test **RMSE** and **MAE** against `snaive(co2_train, h = 24)`.
+5. ✍️ Which model wins, and why is this split honest compared to shuffling?
 
 ```{r}
-# Write your own code here (no blanks given!)
+# Write your own code here
 ```
 
-**5.2 (Capstone Phase 3 innovation cutoff robustness)** Fit `Arima(macro_ts$stress, order = c(1, 0, 0))`, extract standardized innovations (`innov_z = as.numeric(scale(residuals(fit)))`), and compare the **number of flagged shock months** and **top dates** under cutoff `|innov_z| > 2.0` vs `|innov_z| > 2.5`. ✍️ Why is reporting cutoff sensitivity important in Capstone Phase 3?
+**5.2 (Shock cutoff sensitivity)** Fit `Arima(macro_ts$stress, order = c(1, 0, 0))`, compute `surprise_z = as.numeric(scale(residuals(stress_ar1_model)))`, and compare how many months get flagged at `|surprise_z| > 2.0` vs `|surprise_z| > 2.5`. ✍️ Why should you report cutoff sensitivity in the Capstone?
 
 ```{r}
-# Write your own code here (no blanks given!)
+# Write your own code here
 ```

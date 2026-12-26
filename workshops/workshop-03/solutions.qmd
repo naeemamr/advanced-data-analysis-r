@@ -23,196 +23,193 @@ library(broom)
 
 source(here("workshops", "workshop-03", "01_prepare_ts.R"))
 macro_ts <- readRDS(here("data", "processed", "workshop-03", "macro_stress_clean.rds"))
-ap <- AirPassengers
-lap <- log(ap)
+passengers <- AirPassengers
+log_passengers <- log(passengers)
 ```
 
-# Use & Predict: Order, Logs & Seasonal Adjustment
+# Order, logs & seasonal adjustment
 
 **1.1**
 
 ```{r}
 set.seed(901)
-co2_shuf <- sample(as.numeric(co2))
+co2_shuffled <- sample(as.numeric(co2))
 
 tibble(
-  version  = c("Original co2", "Shuffled co2"),
-  mean     = round(c(mean(co2), mean(co2_shuf)), 2),
-  sd       = round(c(sd(co2), sd(co2_shuf)), 2),
-  acf_lag1 = round(c(
+  version = c("Original co2", "Shuffled co2"),
+  mean = round(c(mean(co2), mean(co2_shuffled)), 2),
+  sd = round(c(sd(co2), sd(co2_shuffled)), 2),
+  corr_with_last_month = round(c(
     acf(co2, plot = FALSE)$acf[2],
-    acf(co2_shuf, plot = FALSE)$acf[2]
+    acf(co2_shuffled, plot = FALSE)$acf[2]
   ), 3)
 )
 ```
 
-**1.2** `AirPassengers` is strictly positive and its seasonal swing grows 5.3× from 1949 to 1960; taking logs turns multiplicative growth into constant percentage swings. `nottem` is an interval-scale temperature (no true zero, additive seasonal swing), and `macro_ts$stress` contains negative values — taking `log()` creates `NaN`s and silently discards half the series.
+**1.2** `AirPassengers` is strictly positive and its yearly swing grows over 5× between 1949 and 1960; logs turn growing % swings into even steps. `nottem` is temperature (no true zero, steady additive season), and `macro_ts$stress` has negative values and a zero — taking logs turns them into `NaN` and `-Inf`.
 
 **1.3**
 
 ```{r}
-d_ap <- decompose(lap, type = "additive")
-sa_ap <- exp(lap - d_ap$seasonal)
+passengers_decomp <- decompose(log_passengers, type = "additive")
+passengers_adjusted <- exp(log_passengers - passengers_decomp$seasonal)
 
-sep_sa <- as.numeric(window(sa_ap, c(1960, 9), c(1960, 9)))
-oct_sa <- as.numeric(window(sa_ap, c(1960, 10), c(1960, 10)))
-round(100 * (oct_sa / sep_sa - 1), 1)
+sep_adj <- as.numeric(window(passengers_adjusted, c(1960, 9), c(1960, 9)))
+oct_adj <- as.numeric(window(passengers_adjusted, c(1960, 10), c(1960, 10)))
+round(100 * (oct_adj / sep_adj - 1), 1)
 ```
 
-# Modify & Compare: Stationarity, ADF vs KPSS & Differencing
+# Stationarity, ADF vs KPSS & differencing
 
 **2.1**
 
 ```{r}
-halves <- function(x, nm) {
-  mid <- floor(length(x) / 2)
+compare_halves <- function(values, name) {
+  half <- floor(length(values) / 2)
   tibble(
-    series  = nm,
-    mean_h1 = round(mean(x[1:mid]), 2),
-    mean_h2 = round(mean(x[(mid + 1):length(x)]), 2),
-    sd_h1   = round(sd(x[1:mid]), 2),
-    sd_h2   = round(sd(x[(mid + 1):length(x)]), 2)
+    series = name,
+    mean_first_half = round(mean(values[1:half]), 2),
+    mean_second_half = round(mean(values[(half + 1):length(values)]), 2),
+    sd_first_half = round(sd(values[1:half]), 2),
+    sd_second_half = round(sd(values[(half + 1):length(values)]), 2)
   )
 }
 
 bind_rows(
-  halves(as.numeric(nottem), "nottem"),
-  halves(as.numeric(EuStockMarkets[, "DAX"]), "DAX level")
+  compare_halves(as.numeric(nottem), "nottem temperature"),
+  compare_halves(as.numeric(EuStockMarkets[, "DAX"]), "DAX closing level")
 )
 ```
 
-`nottem` looks stationary across halves (both mean and SD stay almost identical across decades). `DAX` level is clearly non-stationary: its mean jumps from 1,823 to 3,238 and its SD nearly quintuples (241 to 1,137).
+`nottem` looks stable across both halves. `DAX` closing level clearly drifts upward (mean jumps from `1,823` to `3,238`, SD nearly 5× larger).
 
 **2.2**
 
 ```{r}
-adf_1  <- ur.df(as.numeric(lap), type = "trend", lags = 1)
-adf_12 <- ur.df(as.numeric(lap), type = "trend", lags = 12, selectlags = "AIC")
+adf_lag1  <- ur.df(as.numeric(log_passengers), type = "trend", lags = 1)
+adf_lag12 <- ur.df(as.numeric(log_passengers), type = "trend", lags = 12, selectlags = "AIC")
 
 round(c(
-  stat_lag1  = adf_1@teststat[1, 1],
-  stat_lag12 = adf_12@teststat[1, 1],
-  cv_5pct    = adf_12@cval[1, "5pct"]
+  stat_lag1  = adf_lag1@teststat[1, 1],
+  stat_lag12 = adf_lag12@teststat[1, 1],
+  cv_5pct    = adf_lag12@cval[1, "5pct"]
 ), 2)
 ```
 
-With only `lags = 1`, strong monthly seasonality causes the series to bounce up and down rapidly within a year, tricking ADF into reading that bounce as mean reversion (`-7.00 < -3.43`, falsely rejecting the unit root). Allowing up to 12 lags captures the annual cycle and correctly flags `log(AirPassengers)` as non-stationary (`-1.53 > -3.43`).
+With only `lags = 1`, the strong yearly cycle makes the series look like it bounces back quickly (`-7.00 < -3.43`, falsely calling it stationary). Using `lags = 12` captures the yearly cycle and correctly flags `log_passengers` as non-stationary (`-1.53 > -3.43`).
 
 **2.3**
 
 ```{r}
-dax <- as.numeric(EuStockMarkets[, "DAX"])
-dax_ret <- 100 * diff(log(dax))
+dax_level <- as.numeric(EuStockMarkets[, "DAX"])
+dax_daily_returns <- 100 * diff(log(dax_level))
 
-k_lvl <- ur.kpss(dax, type = "tau")
-k_ret <- ur.kpss(dax_ret, type = "mu")
+kpss_level   <- ur.kpss(dax_level, type = "tau")
+kpss_returns <- ur.kpss(dax_daily_returns, type = "mu")
 
 tibble(
-  series    = c("DAX level", "DAX daily ret (%)"),
-  kpss_stat = round(c(k_lvl@teststat, k_ret@teststat), 3),
-  cv_5pct   = round(c(k_lvl@cval[1, "5pct"], k_ret@cval[1, "5pct"]), 3)
+  series    = c("DAX level", "DAX daily returns (%)"),
+  kpss_stat = round(c(kpss_level@teststat, kpss_returns@teststat), 3),
+  cv_5pct   = round(c(kpss_level@cval[1, "5pct"], kpss_returns@cval[1, "5pct"]), 3)
 )
 ```
 
-# Debug & Reorder: Parsons Problem & AI Code Audit
+# Put the steps in order & spot the bugs
 
-**3.1 (Parsons Problem)** Correct order: **G → B → A → E → C → F → D**.
+**3.1** Correct order: **G → B → A → E → C → F → D**.
 
-Skipping Step B (plotting and choosing logs before decomposing/differencing) risks running additive decomposition on a multiplicative series (leaving growing remainder variance) or blindly calling `log()` on a series containing zero or negative values (silently introducing `NaN`s).
+Skipping Step B (plotting and deciding whether to take logs) risks running additive decomposition on a series whose swings grow over time, or calling `log()` on zero/negative values.
 
-**3.2 (AI-Generated Code Audit)** See `workshops/workshop-03/02_audit_buggy_ts_solutions.R` for the full runnable fixes and `stopifnot()` checks:
+**3.2** Four silent mistakes in the snippet:
 
-| # | Bug | What it silently breaks | Exact fix | `stopifnot()` check |
-|---|---|---|---|---|
-| 1 | Random 80/20 split on `AirPassengers` | Leaks future months into training; understates forecast error | Chronological holdout (train early, test last 24 months) | `min(test_df$t) > max(train_df$t)` |
-| 2 | Raw Sep→Oct 1960 comparison | Confuses normal autumn dip (−9.3%) with demand collapse | Seasonally adjust: `exp(lap - d_ap$seasonal)` (+4.4%) | Check SA vs raw before headlines |
-| 3 | `mean(log(stress), na.rm = TRUE)` | Silently drops all rows where `stress <= 0` (~50% of data) | Keep levels or differences; check `all(x > 0)` | `all(x > 0)` before any `log()` |
-| 4 | `ur.df()` with default `lags = 1` | Misses monthly seasonality; falsely calls `log(AP)` stationary | Set `lags = 12, selectlags = "AIC"` | `adf_12@teststat[1,1] > adf_12@cval[1,"5pct"]` |
-| 5 | Random walks in levels + classical SEs | Spurious `R² = 0.407`, `t = -12.79`; classical SEs 1.79× too small | Difference non-stationary series; use `NeweyWest()` HAC SEs | `hac_se > classic_se` under positive ACF1 |
-| 6 | Backwards KPSS + extra `diff()` on returns | Calls DAX level "stationary"; over-differencing inflates SD | KPSS `H0` = stationary (`stat > cv` → non-stationary); stop differencing returns | `kpss_lvl > cv` and `kpss_ret <= cv` |
+| # | Silent mistake | How to fix it |
+|---|---|---|
+| 1 | Random `sample()` split leaks future months into training | Split in time order (train early months, test last 24 months) |
+| 2 | `log(macro_ts$stress)` fails on zero and negative rows (`-Inf` / `NaN`) | Do not log series with `<= 0` values; use levels or differences |
+| 3 | `ur.df()` uses default `lags = 1`, missing monthly seasonality | Pass `lags = 12, selectlags = "AIC"` on monthly data |
+| 4 | Reads KPSS backwards (`H0` is *stationary*, so `3.698 > 0.146` means **non-stationary**) | State clearly: stat above CV rejects stationarity |
 
-# Spurious Regression & HAC Standard Errors
+# Spurious regression & honest standard errors
 
 **4.1**
 
 ```{r}
 set.seed(303)
-rw_x <- cumsum(rnorm(240))
-rw_y <- cumsum(rnorm(240))
+walk_x <- cumsum(rnorm(240))
+walk_y <- cumsum(rnorm(240))
 
-m_lvl <- lm(rw_y ~ rw_x)
-m_dif <- lm(diff(rw_y) ~ diff(rw_x))
+reg_levels <- lm(walk_y ~ walk_x)
+reg_differences <- lm(diff(walk_y) ~ diff(walk_x))
 
 tibble(
-  model      = c("Levels", "Differenced"),
-  r_squared  = round(c(summary(m_lvl)$r.squared, summary(m_dif)$r.squared), 3),
-  t_stat     = round(c(summary(m_lvl)$coefficients[2, 3],
-                       summary(m_dif)$coefficients[2, 3]), 2),
-  resid_acf1 = round(c(acf(resid(m_lvl), plot = FALSE)$acf[2],
-                       acf(resid(m_dif), plot = FALSE)$acf[2]), 3)
+  model = c("Levels", "First differences"),
+  r_squared = round(c(summary(reg_levels)$r.squared,
+                      summary(reg_differences)$r.squared), 3),
+  t_stat = round(c(summary(reg_levels)$coefficients[2, 3],
+                   summary(reg_differences)$coefficients[2, 3]), 2),
+  resid_corr_lag1 = round(c(acf(resid(reg_levels), plot = FALSE)$acf[2],
+                            acf(resid(reg_differences), plot = FALSE)$acf[2]), 3)
 )
 ```
 
-After differencing, `R²` collapses from `0.407` to `0.007`, `|t|` collapses from `12.79` to `1.26` (no longer significant), and the residual lag-1 ACF drops from near `1.0` to near `0.0`.
+After differencing, `R²` collapses from `0.407` to `0.007`, `|t|` drops from `12.79` to `1.26` (insignificant), and residual lag-1 correlation drops from `0.971` to `0.029`.
 
 **4.2**
 
 ```{r}
-m_g <- lm(growth ~ stress, data = macro_ts)
-hac_6  <- coeftest(m_g, vcov = NeweyWest(m_g, lag = 6, prewhite = FALSE))
-hac_12 <- coeftest(m_g, vcov = NeweyWest(m_g, lag = 12, prewhite = FALSE))
+reg_growth_stress <- lm(growth ~ stress, data = macro_ts)
+hac_lag6  <- coeftest(reg_growth_stress, vcov = NeweyWest(reg_growth_stress, lag = 6, prewhite = FALSE))
+hac_lag12 <- coeftest(reg_growth_stress, vcov = NeweyWest(reg_growth_stress, lag = 12, prewhite = FALSE))
 
 round(c(
-  slope      = coef(m_g)[2],
-  se_classic = summary(m_g)$coefficients[2, 2],
-  se_hac_6   = hac_6[2, 2],
-  se_hac_12  = hac_12[2, 2]
+  slope      = coef(reg_growth_stress)[2],
+  se_classic = summary(reg_growth_stress)$coefficients[2, 2],
+  se_hac_6   = hac_lag6[2, 2],
+  se_hac_12  = hac_lag12[2, 2]
 ), 4)
 ```
 
-# Create & Transfer (Independent Analysis)
+# Apply it yourself
 
-**5.1 (Chronological holdout forecast on `co2`)**
+**5.1 (Honest forecast test on `co2`)**
 
 ```{r}
 co2_train <- window(co2, end = c(1995, 12))
 co2_test  <- window(co2, start = c(1996, 1))
 
-fit_co2 <- Arima(co2_train, order = c(0, 1, 1), seasonal = c(0, 1, 1))
-lb_co2  <- Box.test(residuals(fit_co2), lag = 24, type = "Ljung-Box", fitdf = 2)
-cat("co2 Ljung-Box p (lag 24):", round(lb_co2$p.value, 3), "\n")
+co2_model <- Arima(co2_train, order = c(0, 1, 1), seasonal = c(0, 1, 1))
+co2_ljung_box <- Box.test(residuals(co2_model), lag = 24, type = "Ljung-Box", fitdf = 2)
+cat("Ljung-Box p-value:", round(co2_ljung_box$p.value, 3), "\n")
 
-fc_arima  <- forecast(fit_co2, h = 24)
-fc_snaive <- snaive(co2_train, h = 24)
+co2_fc_arima  <- forecast(co2_model, h = 24)
+co2_fc_snaive <- snaive(co2_train, h = 24)
 
-err_arima  <- as.numeric(co2_test) - as.numeric(fc_arima$mean)
-err_snaive <- as.numeric(co2_test) - as.numeric(fc_snaive$mean)
+err_arima  <- as.numeric(co2_test) - as.numeric(co2_fc_arima$mean)
+err_snaive <- as.numeric(co2_test) - as.numeric(co2_fc_snaive$mean)
 
 tibble(
-  model = c("ARIMA(0,1,1)(0,1,1)[12]", "Seasonal naive (benchmark)"),
-  RMSE  = round(c(sqrt(mean(err_arima^2)), sqrt(mean(err_snaive^2))), 3),
-  MAE   = round(c(mean(abs(err_arima)), mean(abs(err_snaive))), 3)
+  model = c("Seasonal ARIMA", "Seasonal naive"),
+  RMSE = round(c(sqrt(mean(err_arima^2)), sqrt(mean(err_snaive^2))), 3),
+  MAE = round(c(mean(abs(err_arima)), mean(abs(err_snaive))), 3)
 )
 ```
 
-The seasonal ARIMA dramatically beats the seasonal naive benchmark because it captures both the upward CO₂ trend and the annual cycle cleanly, leaving white-noise residuals (check `lb_co2$p.value`). A chronological holdout is honest because it forces the model to predict *strictly unseen future years* with zero leakage.
+The seasonal ARIMA wins easily (`RMSE 0.354` vs `2.430`) because it models both the steady upward trend and annual cycle, leaving random-noise residuals (`p = 0.322`). Testing on unseen future years prevents future data from leaking into training.
 
-**5.2 (Capstone Phase 3 innovation cutoff robustness)**
+**5.2 (Shock cutoff sensitivity)**
 
 ```{r}
-fit_ar1 <- Arima(macro_ts$stress, order = c(1, 0, 0))
-innov_tbl <- macro_ts |>
-  mutate(innov_z = as.numeric(scale(residuals(fit_ar1))))
+stress_ar1_model <- Arima(macro_ts$stress, order = c(1, 0, 0))
+shock_table <- macro_ts |>
+  mutate(surprise_z = as.numeric(scale(residuals(stress_ar1_model))))
 
-shocks_20 <- innov_tbl |> filter(abs(innov_z) > 2.0)
-shocks_25 <- innov_tbl |> filter(abs(innov_z) > 2.5)
+cat("Months |surprise_z| > 2.0:", sum(abs(shock_table$surprise_z) > 2.0), "\n")
+cat("Months |surprise_z| > 2.5:", sum(abs(shock_table$surprise_z) > 2.5), "\n")
 
-cat("Flagged |innov_z| > 2.0:", nrow(shocks_20), "months\n")
-cat("Flagged |innov_z| > 2.5:", nrow(shocks_25), "months\n")
-
-shocks_25 |>
-  select(month_date, stress, innov_z) |>
-  arrange(desc(abs(innov_z)))
+shock_table |>
+  filter(abs(surprise_z) > 2.5) |>
+  select(month_date, stress, surprise_z) |>
+  arrange(desc(abs(surprise_z)))
 ```
 
-Every threshold is a judgement call. Checking whether your main stress episodes survive a stricter cutoff (`2.5` vs `2.0`) proves your findings are genuine extreme surprises rather than artifacts of an arbitrary line.
+Every cutoff is a choice. Checking whether key stress episodes survive a stricter line (`2.5` vs `2.0`) shows your results are genuine surprises, not artifacts of where you drew the line.

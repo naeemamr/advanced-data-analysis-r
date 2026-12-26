@@ -1,44 +1,36 @@
 # Workshop 3: Time Series Analysis in R
 
-**Course:** BINF 901 Advanced Data Analysis · **Lecture links:** Time Series I (decomposition, stationarity, AR/MA/ARIMA) & Serial Correlation (HAC SEs) · **Capstone link:** Phases 1–3 (stationarity audit, persistence, AR(1) innovations for shock detection)
+**Course:** BINF 901 Advanced Data Analysis · **Lecture links:** Time Series I & Serial Correlation · **Capstone link:** Phases 1–3 (stationarity checks, persistence, and AR(1) shock surprises)
 
 ## What you will be able to do afterwards
 
-1. Explain why row order is information in time series, and verify strict chronological monthly spacing with `stopifnot()`.
-2. Decide when to log-transform a series (strictly positive multiplicative swings) and when **not** to (`stress`, temperatures, rates).
-3. Decompose series into trend, season, and remainder with `decompose()` and `stl()`, and compute seasonally adjusted comparisons.
-4. Assess stationarity jointly with halves checks, ACF plots, ADF (`ur.df(..., lags = 12)`), and KPSS (opposite null hypotheses!).
-5. Apply first (`Δ`) and seasonal (`Δ₁₂`) differencing without over-differencing.
-6. Recognize spurious regressions between unrelated random walks and report Newey-West HAC standard errors when residuals are serially correlated.
-7. Fit AR/MA/ARIMA models, check Ljung-Box white-noise residuals, evaluate forecasts on a **chronological holdout**, and extract AR(1) innovations to flag unexpected shock episodes.
-8. **Audit AI-generated time-series scripts** for silent bugs (future leakage, raw seasonal headlines, default 1-lag ADF, backwards KPSS, `log()` on negatives).
+1. Explain why row order is information, and check for clean monthly spacing with `stopifnot()`.
+2. Decide when to take logs (growing percentage swings) and when **not** to (`stress`, temperatures, rates).
+3. Split a series into trend, season, and remainder (`decompose()`, `stl()`) and compare seasonally adjusted months.
+4. Check stationarity using halves checks, ACF plots, ADF (`ur.df(..., lags = 12)`), and KPSS (opposite questions!).
+5. Difference properly without over-differencing.
+6. Spot spurious regressions between unrelated random walks and compute Newey-West HAC standard errors.
+7. Fit ARIMA models, test white-noise residuals (`Box.test()`), evaluate forecasts on a chronological holdout, and spot unexpected shocks using AR(1) innovations.
 
-## How this workshop teaches code
+## How to use this workshop
 
-Time-series code often runs with zero R errors while delivering completely backwards conclusions. Every file uses:
-
-- **PRIMM** (`[PREDICT]` → `[RUN & INVESTIGATE]` → `[MODIFY / SABOTAGE]` → `[MAKE]`)
-- **Use–Modify–Create** progression across the walkthrough and `exercises.qmd`
-- **Parsons Problems & Erroneous Examples**: reorder 7 shuffled workflow steps and audit `02_audit_buggy_ts.R` (**6 silent bugs**)
-- **AI-Era Verification**: protect chronological order, lag specifications, and sign/test directions with explicit `stopifnot()` guardrails.
+Before running a tricky block, pause and guess what will happen. Change one setting (like `lags = 1` vs `lags = 12` or random vs chronological splits) to see *why* each rule matters, then try the workflow yourself in `exercises.qmd`.
 
 ## Files in this folder
 
 | File | What it is | Who uses it |
 |---|---|---|
-| `01_prepare_ts.R` | Pipeline step: `data/raw/macro_stress_ts.csv` → clean dated data + spacing checks | Everyone; sourced by other files |
-| `workshop-03-walkthrough.R` | Main interactive teaching script with `[PREDICT]`, `[SABOTAGE]`, and `[AI AUDIT]` checkpoints | Live session |
-| `02_audit_buggy_ts.R` | Runnable AI-generated script with **6 silent bugs** and zero R errors | Pair debugging exercise |
-| `02_audit_buggy_ts_solutions.R` | Fixed version with automated `stopifnot()` guardrails | After attempting the audit |
-| `exercises.qmd` | Use–Modify–Debug/Reorder–Create exercises (Parsons problem, `co2` holdout, Capstone cutoff check) | Students |
-| `solutions.qmd` | Worked code and written answers | Students, after trying |
+| `01_prepare_ts.R` | Short pipeline step: raw CSV → clean dated data with checks | Everyone; sourced by other files |
+| `workshop-03-walkthrough.R` | Main teaching script, written step by step with plain-English function notes | Live session |
+| `exercises.qmd` | Guided practice, a short bug-spotting snippet, and an independent forecast task | Students |
+| `solutions.qmd` | Worked answers | Students, after trying |
 | `report.qmd` | Reproducible portfolio report template (Quarto) | Deliverable model |
-| `glossary.md` | Jargon → plain words → Workshop 3 & Capstone examples | Reference |
+| `glossary.md` | Every technical term → plain words → our data | Reference |
 
 ## Datasets
 
 - `data/raw/macro_stress_ts.csv`: 240 simulated monthly observations (`2006-01` to `2025-12`) of `stress` and `growth`.
-- Four built-in R time series: `AirPassengers`, `co2`, `nottem`, and `EuStockMarkets[, "DAX"]`. See `data/README.md` and `data/metadata/workshop-03/macro_stress_ts_dictionary.csv`.
+- Four built-in R series: `AirPassengers`, `co2`, `nottem`, and `EuStockMarkets[, "DAX"]`. See `data/README.md` and `data/metadata/workshop-03/macro_stress_ts_dictionary.csv`.
 
 ## Before the session
 
@@ -60,12 +52,11 @@ It should print `Clean time-series data saved: 240 rows x 7 columns.`
 
 ## Teaching notes & common errors
 
-- **`dplyr::lag()` vs `stats::lag()`:** always write `dplyr::lag()` inside `mutate()` when lagging tibble columns.
-- **`ur.kpss()@cval` is a matrix:** index `kpss@cval[1, "5pct"]` (not `kpss@cval["5pct"]`, which silently returns `NA`).
-- **Single-month `window()` arithmetic:** wrap in `as.numeric(window(...))` before subtracting or dividing to avoid `non-intersecting series` warnings.
-- **Default `ur.df()` lag count:** `ur.df()` defaults to `lags = 1`. Always specify `lags = 12, selectlags = "AIC"` on monthly data.
-- **Optional `tseries` package:** `tseries::adf.test()` and `tseries::kpss.test()` are simpler wrappers if you prefer p-values, while `urca` gives exact control over trend, drift, and lag selection.
+- **`dplyr::lag()` vs `stats::lag()`:** always write `dplyr::lag()` inside `mutate()`.
+- **`ur.kpss()@cval` is a table:** index `[1, "5pct"]` (not `["5pct"]`, which returns `NA`).
+- **Single-month `window()` math:** wrap in `as.numeric(window(...))` before subtracting or dividing.
+- **Default `ur.df()` lags:** always pass `lags = 12, selectlags = "AIC"` on monthly data so seasonal swings aren't misread.
 
 ## Portfolio deliverable
 
-Copy `report.qmd`, change the author, add either the `co2` chronological holdout forecast comparison (`exercises.qmd` 5.1) or a sensitivity check on your own monthly macro series, and render a reproducible HTML report.
+Copy `report.qmd`, change the author, add either the `co2` chronological holdout forecast (`exercises.qmd` 5.1) or a sensitivity check on your own monthly macro series, and render a reproducible HTML report.
