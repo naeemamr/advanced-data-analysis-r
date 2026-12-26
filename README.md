@@ -48,12 +48,10 @@ advanced-data-analysis-r/
 │   │   ├── solutions.qmd
 │   │   └── glossary.md
 │   ├── workshop-02/
-│   │   ├── README.md                   objectives, pedagogy, setup
+│   │   ├── README.md                   objectives and setup
 │   │   ├── 01_prepare_hbat.R           pipeline: raw -> clean
-│   │   ├── workshop-02-walkthrough.R   PRIMM teaching script (PCA, EFA, clustering, stress-index bridge)
-│   │   ├── 02_audit_buggy_pca.R        erroneous example / AI-code audit lab (6 silent bugs)
-│   │   ├── 02_audit_buggy_pca_solutions.R
-│   │   ├── exercises.qmd               Use–Modify–Debug/Reorder–Create
+│   │   ├── workshop-02-walkthrough.R   main teaching script (PCA, EFA, clustering, stress-index bridge)
+│   │   ├── exercises.qmd               practice exercises, bug spotting, and transfer task
 │   │   ├── solutions.qmd
 │   │   ├── report.qmd                  portfolio report template (Quarto)
 │   │   └── glossary.md
