@@ -1,56 +1,50 @@
 # Workshop 3 glossary: jargon → plain words → our data
 
-Each term: the scientific word, what it means in everyday language, and where you meet it in Workshop 3 or the Capstone project.
+Each term in everyday words, with the exact place you see it in Workshop 3 or the Capstone project.
 
-## Time-Series Structure & Transformations
-
-| Term | In plain words | In our data |
-|---|---|---|
-| **Time series** | Measurements recorded in time order, where order carries meaning. | `AirPassengers` (144 months), `macro_stress_ts.csv` (240 months). |
-| **Lag** | The value from an earlier period (`t - 1`, `t - 12`). | `stress_lag1` = last month's stress index. |
-| **Autocorrelation (ACF)** | Correlation of a series with its own past values at lag `k`. | `AirPassengers` lag-1 ACF is **0.948** (drops to **0.034** if shuffled!). |
-| **PACF** | Direct correlation with lag `k` after stripping out intermediate lags `1..k-1`. | `macro_ts$stress` PACF spikes at lag 1 (`0.907`) then cuts off — AR(1) signature. |
-| **Log transformation** | Turns multiplicative growth (% swings) into constant additive steps. | `log(AirPassengers)` stabilizes yearly swing (`0.35` vs `0.47`). Never log `stress` (has negatives!). |
-
-## Decomposition & Seasonal Adjustment
+## Time-series basics & logs
 
 | Term | In plain words | In our data |
 |---|---|---|
-| **Trend** | The slow, long-run direction of a series. | Computed via a centred 12-month moving average (`decompose()`). |
-| **Seasonality** | A repeating calendar pattern (same ups and downs every year). | Airline passengers: July `+23.5%`, November `-19.4%`. |
+| **Time series** | Numbers recorded in time order, where the order carries the story. | `AirPassengers` (144 months), `macro_stress_ts.csv` (240 months). |
+| **Lag** | The value from an earlier period (`t - 1`, `t - 12`). | `stress_lag1` = last month's stress score. |
+| **Autocorrelation (ACF)** | How strongly this month resembles earlier months. | `AirPassengers` lag-1 correlation is `0.948` (drops to `0.034` if shuffled!). |
+| **PACF** | Direct link with lag `k` after removing the lags in between. | `macro_ts$stress` spikes at lag 1 (`0.907`), then stops — classic AR(1). |
+| **Log transformation** | Turns percentage growth into even steps when swings grow with the level. | `log(AirPassengers)` keeps yearly swings steady (`0.35` to `0.47`). Never log `stress` (has negatives!). |
+
+## Splitting a series (Decomposition)
+
+| Term | In plain words | In our data |
+|---|---|---|
+| **Trend** | The slow, long-run direction. | Computed with a 12-month centred average inside `decompose()`. |
+| **Seasonality** | A repeating calendar pattern every year. | Airline travel peaks in July (`+23.5%`) and dips in November (`-19.4%`). |
 | **Remainder** | What is left after removing trend and season — the surprises and noise. | `log(Y) - Trend - Seasonal`. |
-| **Classical decomposition** | Splits a series using simple moving averages and monthly means. | `decompose(log(AirPassengers), type = "additive")`. |
-| **STL** | A more flexible, outlier-robust decomposition smoother. | `stl(log(AirPassengers), s.window = "periodic")`. |
-| **Seasonally adjusted (SA)** | The series with the predictable calendar pattern stripped out. | Sep→Oct 1960 `AirPassengers`: raw `-9.3%`, SA **`+4.4%`**. |
+| **Seasonally adjusted** | The series with the predictable calendar pattern stripped out. | Sep → Oct 1960: raw drops `-9.3%`, adjusted actually grows `+4.4%`. |
+| **STL** | A smoother, more flexible alternative to `decompose()`. | `stl(log_passengers, s.window = "periodic")`. |
 
-## Stationarity & Differencing
-
-| Term | In plain words | In our data |
-|---|---|---|
-| **Stationarity** | The series behaves the same way over time (stable mean, variance, ACF). | `nottem` and `DAX` daily returns look alike in both halves. |
-| **Random walk / unit root** | Shocks accumulate permanently; there is no normal level to return to. | `DAX` closing level (mean doubles, SD nearly quintuples across halves). |
-| **First difference (Δ)** | This period minus last period (`Y_t - Y_{t-1}`). Removes trend / unit root. | `diff(log(DAX))` turns wandering prices into stationary returns. |
-| **Seasonal difference (Δ₁₂)** | This month minus the same month last year (`Y_t - Y_{t-12}`). Removes season. | Removes the spikes at lags 12 and 24 in `AirPassengers`. |
-| **ADF test** | Null hypothesis: **non-stationary** (unit root). Stat more negative than CV → stationary. | On `log(AP)`, `lags = 1` falsely gives `-7.00`; proper `lags = 12` gives `-1.53`. |
-| **KPSS test** | Null hypothesis: **stationary** (opposite of ADF!). Stat *above* CV → non-stationary. | `DAX` level KPSS = `3.698 > 0.146` (non-stationary); returns `0.434 <= 0.463`. |
-| **Over-differencing** | Taking an extra difference after the series is already stationary — adds noise. | Differencing `DAX` returns inflates SD! |
-
-## Dynamic Regression & Inference
+## Stability (Stationarity) & differencing
 
 | Term | In plain words | In our data |
 |---|---|---|
-| **Spurious regression** | Two unrelated trending/wandering series look strongly related by pure coincidence. | `seed = 303` independent random walks: `R² = 0.407`, `t = -12.79` (84.6% false positive rate!). |
-| **Serial correlation** | Regression residuals resemble last month's residuals. | `growth ~ stress` residual lag-1 ACF is **0.653**. |
-| **HAC / Newey-West SEs** | Standard errors adjusted for heteroskedasticity *and* autocorrelation across nearby months. | Keeps slope `-0.438` identical; widens SE **1.79×** (`0.0416 → 0.0743`). |
+| **Stationarity** | The series looks roughly the same in the first half and second half. | `nottem` and `DAX` daily returns stay stable; `DAX` level does not. |
+| **Random walk (unit root)** | Every shock sticks permanently; the series wanders with no normal level. | `DAX` closing prices (mean nearly doubles, SD nearly 5× across halves). |
+| **First difference (Δ)** | This period minus last period. Removes a trend or random walk. | `diff(log(dax_level))` turns wandering prices into daily returns. |
+| **Seasonal difference (Δ₁₂)** | This month minus the same month last year. Removes the yearly cycle. | Removes the repeating spikes at lags 12 and 24 in `AirPassengers`. |
+| **ADF test** | Asks: *"Is it non-stationary?"* Stat **below** 5% CV → stationary. | On `log(AP)`, `lags = 1` falsely says `-7.00`; proper `lags = 12` says `-1.53`. |
+| **KPSS test** | Opposite question: *"Is it stationary?"* Stat **above** 5% CV → non-stationary. | `DAX` level = `3.698 > 0.146` (not stationary); returns = `0.434 <= 0.463`. |
+| **Over-differencing** | Differencing again after a series is already stable — just adds noise. | Extra `diff()` on `DAX` returns inflates SD from `1.03` to `1.46`. |
 
-## Forecasting & Shock Detection
+## Regression pitfalls & forecasting
 
 | Term | In plain words | In our data |
 |---|---|---|
-| **AR(p)** | Today depends on its own past `p` *values*; shocks fade smoothly. | `macro_ts$stress` fits `AR(1)` with `φ ≈ 0.91`. |
-| **MA(q)** | Today depends on the past `q` *shocks*; echoes stop after `q` periods. | Simulated `MA(1)` ACF cuts off cleanly after lag 1. |
-| **ARIMA(p,d,q)** | Combines AR memory, `d` differences, and MA shock memory (plus seasonal terms). | Airline model `ARIMA(0,1,1)(0,1,1)[12]` on `log(AirPassengers)`. |
-| **Ljung-Box test** | Checks whether model residuals still contain leftover autocorrelation (`p > 0.05` = good). | Airline residuals: `p = 0.233` (behave like white noise). |
-| **Innovation / surprise** | What the model could *not* predict this month (`residual`). | Standardised AR(1) innovations isolate the exact shock month (Capstone Phase 3). |
-| **Chronological holdout** | Train on earlier dates, test strictly on later dates (never shuffle!). | `co2` exercise: train 1959–1995, test 1996–1997. |
-| **Volatility clustering** | Calm stretches and wild stretches bunch together even when mean is constant. | Visible in `DAX` daily returns (`100 * diff(log(DAX))`). |
+| **Spurious regression** | Two unrelated wandering series look "significant" by pure luck. | Random walks: `R² = 0.407`, `t = -12.8` (84.6% false alarm rate!). |
+| **Serial correlation** | Regression errors resemble last month's errors. | `growth ~ stress` residual lag-1 correlation is `0.653`. |
+| **HAC (Newey-West) SEs** | Honest error bars adjusted for correlated months. | Keeps slope `-0.438` the same; widens SE `1.79×` (`0.0416 → 0.0743`). |
+| **AR(p)** | Today remembers past *values* (shocks fade smoothly). | `macro_ts$stress` fits `AR(1)` with `0.91` carryover. |
+| **MA(q)** | Today remembers past *shocks* (echoes stop after `q` months). | Simulated `MA(1)` ACF stops right after lag 1. |
+| **ARIMA** | Combines AR memory, differencing, and MA shock memory. | Airline model `ARIMA(0,1,1)(0,1,1)[12]` on `log(AirPassengers)`. |
+| **Ljung-Box test** | Checks if residuals still hide a pattern (`p > 0.05` = clean noise). | Airline model passes (`p = 0.233`). |
+| **Innovation (surprise)** | The jump a model could *not* predict from last month. | Pinpoints exact shock months (`|surprise_z| > 2.0` flags 9 months). |
+| **Chronological holdout** | Train on earlier dates, test strictly on later dates — never shuffle! | `co2` exercise: train 1959–1995, test 1996–1997. |
+| **Volatility clustering** | Calm stretches and wild stretches bunch together. | Visible in `DAX` daily returns. |
