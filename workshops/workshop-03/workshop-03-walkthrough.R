@@ -181,9 +181,12 @@ cat("NaNs created by log(stress) :", sum(is.nan(bad_log_stress)), "\n")
 
 # FUNCTION: decompose() splits a series with moving averages and monthly means.
 passengers_decomp <- decompose(log_passengers, type = "additive")
+# type = "additive" (Trend + Season + Remainder): use when seasonal swings
+# stay the same height over time (which log() just fixed for us!).
+# (Use "multiplicative" on raw data when swings grow with the trend.)
 
 # First 6 and last 6 trend values are NA because a 12-month centred average
-# needs 6 months before and 6 months after.
+# for any given month, it averages the 6 months before it and the 6 months after it.
 cat("Missing trend values -> start:", sum(is.na(head(passengers_decomp$trend, 12))),
     "| end:", sum(is.na(tail(passengers_decomp$trend, 12))), "\n")
 
@@ -278,6 +281,19 @@ bind_rows(
   compare_halves(dax_level, "DAX closing level"),
   compare_halves(dax_daily_returns, "DAX daily returns (%)")
 )
+# Stack all 4 series into one plot so you can compare sloped vs. flat
+stationarity_plots <- bind_rows(
+  tibble(t = seq_along(dax_level), value = dax_level, series = "1. DAX level -> trend / tau"),
+  tibble(t = seq_along(dax_daily_returns), value = dax_daily_returns, series = "2. DAX daily returns (%) -> drift / mu"),
+  tibble(t = seq_along(log_passengers), value = as.numeric(log_passengers), series = "3. log(AirPassengers) -> trend / tau"),
+  tibble(t = seq_along(diff(diff(log_passengers, 12))), value = as.numeric(diff(diff(log_passengers, 12))), series = "4. diff + diff12 log(AP) -> drift / mu")
+)
+
+ggplot(stationarity_plots, aes(t, value)) +
+  geom_line(colour = "steelblue", linewidth = 0.6) +
+  facet_wrap(~series, ncol = 1, scales = "free_y") +
+  labs(title = "Sloped = trend/tau  |  Flat around 0 = drift/mu", x = NULL, y = NULL)
+
 # DAX level wanders (mean almost doubles, SD nearly 5x -> random walk).
 # DAX daily returns hover near zero (stationary mean, though swings cluster).
 
@@ -308,10 +324,19 @@ tibble(
 )
 
 # Watch the ACF bars settle inside the blue bands after both differences:
+# Save current layout and split the Plots pane into 1 row x 3 columns
 old_par <- par(mfrow = c(1, 3))
+
+# Jul 1950: "How many people flew in Jul 1950?" (trend + summer peak still there -> slow fade)
 acf(log_passengers, lag.max = 36, main = "log(AP): slow fade")
+
+# Jul 1950 - Jun 1950: "How much bigger was July than June?" (trend gone, but summer jump repeats every 12 mos)
 acf(diff(log_passengers), lag.max = 36, main = "diff: spikes at 12, 24")
+
+# (Jul 1950 - Jul 1949) - (Jun 1950 - Jun 1949): "Was July's yearly growth bigger than June's?" (both gone -> stable!)
 acf(diff(diff(log_passengers, 12)), lag.max = 36, main = "diff + diff12: stable")
+
+# Reset the Plots pane back to the normal 1-chart layout
 par(old_par)
 
 

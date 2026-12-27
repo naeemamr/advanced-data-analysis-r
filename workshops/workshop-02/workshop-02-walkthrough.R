@@ -400,10 +400,12 @@ ggplot(final_loading_table, aes(factor, rating, fill = loading)) +
 oblique_factor_model <- psych::fa(
   hbat[, ten_ratings], nfactors = 4, rotate = "oblimin", fm = "pa"
 )
+# Do I really need to force the factors to be uncorrelated with Varimax?
 cat("Largest correlation between factors (Oblimin):",
     round(max(abs(oblique_factor_model$Phi[lower.tri(oblique_factor_model$Phi)])), 3),
     "(modest, so Varimax is fine)\n")
 
+# Does removing each rating's random noise change which ratings group together?
 common_factor_model <- psych::fa(
   hbat[, ten_ratings], nfactors = 4, rotate = "varimax", fm = "pa"
 )
